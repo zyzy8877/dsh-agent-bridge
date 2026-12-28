@@ -26,11 +26,47 @@ async function fixture(t) {
   return root;
 }
 
+test('桌面概述独立于开发文档，包名保留，注册新 ID', async () => {
+  assert.equal(manifest.name, 'dsh-codex-bridge');
+  assert.equal(manifest.exports['./locale/*.json'], './locale/*.json');
+  const patch = await readFile('cordis.patch.yml', 'utf8');
+  assert.deepEqual([...patch.matchAll(/- id: (\S+)/g)].map(match => match[1]), ['dsh-agent-bridge']);
+  for (const lang of ['zh', 'en']) {
+    const file = 'locale/' + lang + '.json';
+    assert(manifest.files.includes(file));
+    const { meta } = JSON.parse(await readFile(file, 'utf8'));
+    assert.equal(meta.title, 'DSH Agent Bridge');
+    assert(manifest.files.includes(meta.detail));
+    const overview = await readFile(meta.detail, 'utf8');
+    assert.match(overview, /^# DSH Agent Bridge/);
+    assert.doesNotMatch(overview, /codex-bridge|GitHub Actions/);
+  }
+});
+
+test('改 ID 后复用旧配置，路径、会话和权限不变，拒绝两个 ID 共用', () => {
+  const home = tmpdir();
+  const config = { port: 20011, allowedRoots: [home], stateDatabasePath: join(home, 'existing.sqlite'),
+    sessionBindings: [{ codexThreadId: 'thread', sessionId: 'session', cwd: home }] };
+  const old = { id: 'codex-bridge', name: manifest.name, config };
+  const current = { ...old, id: 'dsh-agent-bridge' };
+  const upgraded = resolveBridgeConfig(home, [current], []);
+  assert.deepEqual(upgraded, resolveBridgeConfig(home, [old], []));
+  assert.deepEqual(upgraded, resolveBridgeConfig(home, [old], [{ id: old.id, disabled: false }]));
+  assert.deepEqual(upgraded, resolveBridgeConfig(home, [], [current]));
+  assert.equal(upgraded.port, 20011);
+  assert.equal(upgraded.stateDatabasePath, config.stateDatabasePath);
+  assert.deepEqual(upgraded.sessionBindings, config.sessionBindings);
+  assert.throws(() => resolveBridgeConfig(home, [old, current], []), /重复/);
+  assert.throws(() => resolveBridgeConfig(home, [old], [current]), /新旧/);
+  assert.throws(() => resolveBridgeConfig(home, [current], [old]), /新旧/);
+  assert.throws(() => resolveBridgeConfig(home, [{ ...current, name: 'another-package' }], []), /身份/);
+});
+
 async function sourcePackage(root) {
   await mkdir(join(root, 'src'), { recursive: true });
   await writeFile(join(root, 'package.json'), JSON.stringify(manifest));
   await copyFile(new URL('../cordis.patch.yml', import.meta.url), join(root, 'cordis.patch.yml'));
-  await writeFile(join(root, 'src/index.mjs'), 'export const name = "codex-bridge";');
+  await writeFile(join(root, 'src/index.mjs'), 'export const name = "dsh-agent-bridge";');
 }
 
 test('源码入口齐全，避免安装期编译和误带构建目录', async () => {

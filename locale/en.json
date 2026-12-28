@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH Agent Bridge",
+    "description": "Send tasks to DSH and review each stage from the same chat.",
+    "detail": "docs/overview.md"
+  }
+}

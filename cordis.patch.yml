@@ -1,5 +1,5 @@
 - insert:
-    - id: codex-bridge
+    - id: dsh-agent-bridge
       name: dsh-codex-bridge
       config:
         listenHost: 127.0.0.1

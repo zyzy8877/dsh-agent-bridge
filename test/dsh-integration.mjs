@@ -93,16 +93,22 @@ async function checkDistribution({ binary, credentials }, distribution) {
     assert.equal(installed.version, manifest.version);
     assert.equal(installed.distribution, distribution);
     assert.equal(installed.sourceFingerprint, fingerprint);
+    // 模拟旧用户先沿用原配置，再只改 ID 重启。候选包则从首次安装就使用新 ID。
     const patch = [
-      { id: 'codex-bridge', config: { port, listenHost: '127.0.0.1', allowedRoots: [cwd] } },
+      { id: distribution === 'source' ? 'codex-bridge' : 'dsh-agent-bridge', name: manifest.name, config: { port, listenHost: '127.0.0.1', allowedRoots: [cwd] } },
       { id: 'llm-deepseek', config: { baseURL: model.url } },
     ];
-    await writeFile(join(profile, 'cordis.patch.yml'), JSON.stringify(patch));
-    let saved, previousRequests;
+    const patchPath = join(profile, 'cordis.patch.yml');
+    await writeFile(patchPath, JSON.stringify(patch));
+    let saved, previousRequests, originalToken;
     // 允许安装时获取运行依赖。启动后的模型地址固定为回环，禁用外部 HTTP 代理回退。
     const runtimeEnv = { ...env, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1,localhost' };
     for (const operation of ['启动', '重启']) {
       phase = operation;
+      if (saved && distribution === 'source') {
+        patch[0].id = 'dsh-agent-bridge';
+        await writeFile(patchPath, JSON.stringify(patch));
+      }
       const child = spawn(process.execPath, [binary, 'web', '--no-open', '--host', '127.0.0.1', '--port', '0'],
         { env: runtimeEnv, cwd: workspace, stdio: 'ignore', windowsHide: true });
       const closed = once(child, 'close');
@@ -112,12 +118,18 @@ async function checkDistribution({ binary, credentials }, distribution) {
         const readToken = async () => credentials.parseCredentialsDocument(await readFile(file, 'utf8'), file)
           .records.get('codex-bridge/mcp-access')?.payload?.token;
         const call = await connectBridge({ readToken, port, child, version, distribution, fingerprint });
+        const status = await call('harness_status');
+        assert.deepEqual(status.allowedRoots, [cwd]);
+        assert.equal(status.access.port, port);
+        assert.deepEqual(await readJson(patchPath), patch, '桥接不得改写用户配置');
         if (!saved) {
+          originalToken = await readToken();
           phase = '模型请求与终审';
           saved = await runTask(call, cwd, model);
           previousRequests = model.counts.matched;
         } else {
           phase = '重启恢复';
+          assert(originalToken && originalToken === await readToken(), '重启后本机凭据发生变化');
           await verifyRestart(call, saved, model);
           assert.equal(model.counts.matched, previousRequests, '重启后重复派发');
         }

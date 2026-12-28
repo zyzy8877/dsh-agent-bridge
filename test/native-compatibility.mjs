@@ -119,7 +119,11 @@ assert.equal(renderBridgePatch(originalPatch, ['/workspace']), originalPatch, '�
 const { parse } = hostYaml();
 assert.throws(() => renderBridgePatch(originalPatch, ['/workspace', '/new-root']), /UPGRADE_CONFIG_CHANGE_DENIED/);
 assert.throws(() => renderBridgePatch(originalPatch, []), /UPGRADE_CONFIG_CHANGE_DENIED/);
-assert.deepEqual(parse(renderBridgePatch('', ['/workspace']))[0].config.allowedRoots, ['/workspace']);
+const freshPatch = renderBridgePatch('', ['/workspace']);
+assert.equal(parse(freshPatch)[0].id, 'dsh-agent-bridge');
+assert.deepEqual(parse(freshPatch)[0].config.allowedRoots, ['/workspace']);
+assert.equal(renderBridgePatch(freshPatch, ['/workspace']), freshPatch);
+assert.equal(withoutBridgeEntry(freshPatch).trim(), '');
 assert.throws(() => renderBridgePatch('# BEGIN CODEX HARNESS BRIDGE\n', []), /Incomplete/);
 assert.throws(() => renderBridgePatch('# BEGIN CODEX HARNESS BRIDGE\n[broken\n# END CODEX HARNESS BRIDGE', []), /YAML/);
 console.log('PASS: 升级原文保留配置；拒绝增加或清空 allowedRoots，多行绑定和其他插件不丢失。');

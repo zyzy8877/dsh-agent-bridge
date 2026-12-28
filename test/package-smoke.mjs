@@ -126,6 +126,12 @@ async function checkDistribution(distribution) {
     assert.equal(installedManifest.exports['.'], './' + entry);
     assert.equal(installedManifest.version, manifest.version);
     assert.deepEqual(installedManifest.dsh, manifest.dsh);
+    for (const language of ['zh', 'en']) {
+      const locale = 'locale/' + language + '.json';
+      const { meta } = JSON.parse(await readFile(join(installed, locale), 'utf8'));
+      assert.equal(meta.title, 'DSH Agent Bridge');
+      assert.equal(await readFile(join(installed, meta.detail), 'utf8'), await readFile(meta.detail, 'utf8'));
+    }
     assert.deepEqual(installedManifest.peerDependencies, manifest.peerDependencies);
     assert.deepEqual(installedManifest.engines, manifest.engines);
     assert.equal(existsSync(join(installed, 'dist')), distribution === 'release');
@@ -148,7 +154,7 @@ async function checkDistribution(distribution) {
     assert.equal(typeof serveClient, 'function');
     await provideHostModules(root);
     const plugin = await import(pathToFileURL(join(installed, entry)));
-    assert.equal(plugin.name, 'codex-bridge');
+    assert.equal(plugin.name, 'dsh-agent-bridge');
     const fixture = { plugin, expected, distribution, serveClient };
     await boot(fixture);
     await boot(fixture);

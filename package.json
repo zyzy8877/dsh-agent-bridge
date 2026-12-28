@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.mjs",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "src",
@@ -22,6 +23,10 @@
     "scripts/upgrade-preservation.mjs",
     "scripts/binding-regression.mjs",
     "README.md",
+    "locale/en.json",
+    "locale/zh.json",
+    "docs/overview.md",
+    "docs/overview.zh.md",
     "LICENSE",
     "host-upgrade-notes.json",
     "scripts/verify-install.mjs",

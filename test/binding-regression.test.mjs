@@ -11,7 +11,9 @@ test('升级门禁拒绝缺失或指纹错误的回归构建，不启动测试�
   try {
     await mkdir(join(root, 'scripts')); await mkdir(join(root, 'dist'));
     await mkdir(join(root, 'src'));
-    await copyFile(new URL('../src/storage-paths.mjs', import.meta.url), join(root, 'src/storage-paths.mjs'));
+    for (const filename of ['storage-paths.mjs', 'bridge-config.mjs']) {
+      await copyFile(new URL('../src/' + filename, import.meta.url), join(root, 'src', filename));
+    }
     for (const filename of ['binding-regression.mjs', 'upgrade-preservation.mjs', 'host-runtime.mjs', 'host-location.mjs', 'profile-patch.mjs']) {
       await copyFile(new URL('../scripts/' + filename, import.meta.url), join(root, 'scripts', filename));
     }

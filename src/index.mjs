@@ -9,6 +9,7 @@ import schema from '@deepseek-ai/schemastery';
 import { credentialKey } from '@deepseek-ai/dsh-credentials';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { openPlanStore } from './plan-store.mjs';
+import { bridgeId, bridgePatch, previousBridgeId } from './bridge-config.mjs';
 import { bridgeStoragePaths } from './storage-paths.mjs';
 import { PlanQueue } from './queue.mjs';
 import { HarnessSessions } from './harness.mjs';
@@ -20,7 +21,7 @@ import { SessionBindings } from './session-bindings.mjs';
 import { hostServiceNames, inspectHostContract, inspectHostExports } from './host-contract.mjs';
 import { statusReport } from './status-report.mjs';
 
-export const name = 'codex-bridge';
+export const name = bridgeId;
 export const inject = ['credentials'];
 const storageDefaults = bridgeStoragePaths(resolveDshHome());
 export const Config = schema.object({
@@ -53,12 +54,30 @@ async function assertLegacyPlansMigrated(store, databasePath) {
   if (legacyPlanCount === 0) return;
   throw new Error('PLAN_STORE_MIGRATION_REQUIRED: 旧计划文件 ' + legacyPath + ' 仍有计划，状态库为空；请先人工迁移，或移走旧文件后从空库开始');
 }
+// 凭据键是持久化标识。更换插件 ID 后仍要复用各客户端正在使用的令牌。
 const tokenKey = credentialKey('codex-bridge', 'mcp-access');
 const distribution = typeof __BRIDGE_BUILD_ID__ === 'string' ? 'release' : 'source';
 const buildFingerprint = typeof __BRIDGE_BUILD_ID__ === 'string'
   ? __BRIDGE_BUILD_ID__ : sourceFingerprint(fileURLToPath(new URL('../', import.meta.url)));
 
-export async function apply(ctx, config) {
+// ID 改名后，宿主会跳过旧 ID 的补丁。只在旧配置上补做同一份 schema 校验，不改写用户文件。
+async function effectiveConfig(ctx, config) {
+  const profile = ctx.get('profileContext');
+  if (!profile) return config;
+  const { loadOptionalPatches } = await import('@deepseek-ai/dsh-app-boot');
+  const files = [profile.patchPath, join(profile.home, 'cordis.patch.yml'), ...profile.overlayPaths];
+  const patch = bridgePatch(files.map(file => loadOptionalPatches('dsh', file) ?? []));
+  if (patch?.id !== previousBridgeId) return config;
+  if (patch.disabled) throw new Error('旧版桥接已停用，请先把配置 ID 改成 dsh-agent-bridge，再按需启用');
+  if (Object.keys(patch).some(key => !['id', 'name', 'config', 'disabled'].includes(key))) {
+    throw new Error('旧版桥接有额外的宿主配置，请先把配置 ID 改成 dsh-agent-bridge');
+  }
+  ctx.logger.warn('桥接沿用旧配置。请将 cordis.patch.yml 中的 id: codex-bridge 改为 id: dsh-agent-bridge');
+  return Config(patch.config ?? {});
+}
+
+export async function apply(ctx, hostConfig) {
+  const config = await effectiveConfig(ctx, hostConfig);
   const harnessVersion = harnessPackage.version;
   // 实测过的宿主版本，只用于报告。宿主是否加载插件由 engines.dsh 的范围决定，能否派发由下面的启动自检决定，这里不比较版本号。
   const testedHarnessVersion = bridgePackage.peerDependencies['@deepseek-ai/dsh'];
@@ -128,7 +147,7 @@ export async function apply(ctx, config) {
     // reconciliation tick; it never prompts the model or bypasses review gates.
     reconcileTimer = setInterval(() => queue.wake(), 2000);
     reconcileTimer.unref();
-    ctx.effect(() => shutdown, 'codex-bridge.shutdown');
+    ctx.effect(() => shutdown, name + '.shutdown');
     const attachHostServices = async runtimeCtx => {
       hostState.startupFailure = null;
       executor.attachHost(runtimeCtx);
@@ -154,7 +173,7 @@ export async function apply(ctx, config) {
       runtimeCtx.effect(() => () => {
         queue.detachHost();
         journal.record('INFO', 'plugin.services.detached');
-      }, 'codex-bridge.session-services');
+      }, name + '.session-services');
       // 启动对账失败由队列记录并在后续唤醒中重试，不再让桥接停在不兼容状态直到重启。
       await queue.start();
       if (!queue.failure) journal.record('INFO', 'plugin.ready', { port: config.port, plan_count: store.stageOverview({ limit: 0 }).planCount });

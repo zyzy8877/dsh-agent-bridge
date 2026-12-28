@@ -1,3 +1,4 @@
+import { bridgeId, isBridgeId } from '../src/bridge-config.mjs';
 import { hostYaml } from './host-location.mjs';
 
 const begin = '# BEGIN CODEX HARNESS BRIDGE';
@@ -17,7 +18,7 @@ export function bridgePatchConfig(contents) {
   if (document.errors.length) throw new Error('桥接配置 YAML 无法解析，保持原文件');
   const entries = document.toJS();
   if (!Array.isArray(entries)) throw new Error('桥接配置必须是插件列表');
-  const indexes = entries.flatMap((entry, index) => entry?.id === 'codex-bridge' ? [index] : []);
+  const indexes = entries.flatMap((entry, index) => isBridgeId(entry?.id) ? [index] : []);
   if (indexes.length !== 1 || entries[indexes[0]].name !== 'dsh-codex-bridge') throw new Error('桥接配置身份不唯一，保持原文件');
   return entries[indexes[0]].config ?? {};
 }
@@ -28,7 +29,7 @@ export function withoutBridgeEntry(contents) {
   const start = contents.indexOf(begin);
   const finish = contents.indexOf(end, start);
   const document = hostYaml().parseDocument(contents.slice(start + begin.length, finish));
-  const kept = document.contents.items.filter(entry => entry.get('id') !== 'codex-bridge');
+  const kept = document.contents.items.filter(entry => !isBridgeId(entry.get('id')));
   if (kept.length) {
     document.contents.items = kept;
     return contents.slice(0, start) + begin + '\n' + document.toString() + contents.slice(finish);
@@ -40,7 +41,7 @@ export function withoutBridgeEntry(contents) {
 export function renderBridgePatch(contents, allowedRoots) {
   const config = bridgePatchConfig(contents);
   if (!config) {
-    return contents.trimEnd() + '\n\n' + [begin, '- id: codex-bridge', '  name: dsh-codex-bridge', '  config:',
+    return contents.trimEnd() + '\n\n' + [begin, '- id: ' + bridgeId, '  name: dsh-codex-bridge', '  config:',
       '    port: 21986', '    allowedRoots: ' + JSON.stringify(allowedRoots), end, ''].join('\n');
   }
   // 升级没有配置修改权限；即使传入不同目录，也不能把安装参数当成变更授权。

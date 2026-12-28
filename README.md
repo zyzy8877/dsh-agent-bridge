@@ -1,40 +1,44 @@
 # DSH Agent Bridge
 
-GitHub 仓库使用 `dsh-agent-bridge`。为了让已有安装能沿用任务、会话绑定和凭据，包名继续使用 `dsh-codex-bridge`，插件 ID 继续使用 `codex-bridge`。
+在 Codex 里拆任务，让 DSH 写代码、跑测试，再让 Codex 检查改动。整个过程都在同一个对话里，不用来回复制需求和执行结果。
 
-DeepSeek Harness（DSH）桌面版的插件。它在 Harness 进程里提供一个鉴权的 MCP 服务，让 Codex 把分阶段的任务派发给绑定的 DSH 会话，并在每个阶段结束后由 Codex 独立验收。
+比如，列表有 53 条数据，点「导出全部」却只导出了第一页。
 
-- Codex：保持目标、派发、独立验收、最终交付。
-- DSH：执行阶段；工具、文件沙箱、提权和审批都由 DSH 管理。
-- 桥接：鉴权、目录白名单、会话绑定、阶段调度、状态记录。不扫描工作区文件，不替 Codex 判断证据。
+> 调用 DSH，帮我查下为什么只导出了 20 条。先查原因，暂时不要改代码。
 
-本页只写当前行为。各版本的变化与原因见 [CHANGELOG.md](CHANGELOG.md)，远程设备接入见 [docs/remote-access.md](docs/remote-access.md)。
+确认原因后，在同一个对话里继续。
+
+> 让 DSH 修复，补上回归测试。你再检查一下，确认 53 条都能导出，没有重复，也没有遗漏。
+
+插件通过 MCP 把当前对话和一个 DeepSeek Harness（DSH）会话绑定起来。每个阶段做完，DSH 会等客户端验收。需要返工，沿用原来的会话。
 
 ## 从 DSH 安装
 
-当前是开源适配中的候选版本。macOS 和 Windows 均有[仓库直装的历史验证记录](https://github.com/zyzy8877/dsh-agent-bridge/actions/runs/52260864421)。当前 GitHub Actions 仅在 Ubuntu 上检查，桌面应用与登录环境另行验证。详见[测试说明](docs/ci.md)。
+1. 在 DSH 打开「插件 → 添加插件」，粘贴下面的地址，点击「安装」，完成后点「立即启用」。不需要自己编译。
 
-1. 打开 DSH 的「插件 → 添加插件」，粘贴 `https://github.com/zyzy8877/dsh-agent-bridge.git`，点击「安装」。来源应显示 Git 仓库。安装完成后点击「立即启用」，确认已安装列表中的 `dsh-codex-bridge` 显示运行中。无需自行编译。选择一种安装来源即可。
-2. 默认监听 `127.0.0.1:21986`，不授权任何项目。在 DSH 主目录的 `profiles/desktop/cordis.patch.yml` 中增加或更新下方条目。macOS 默认为 `~/.dsh`，Windows 默认为 `%USERPROFILE%\.dsh`，自定义时以 `DSH_HOME` 为准。
-3. 完整退出并重新打开 DSH，按 [三种客户端的自动与手动鉴权示例](docs/clients.md) 配置 MCP。先调用 `harness_status`，核对安装来源、端口、目录和就绪状态，再调用 `plan_list`。
+   ```text
+   https://github.com/zyzy8877/dsh-agent-bridge.git
+   ```
 
-| 安装入口 | 地址模板 | 实际加载 |
-| --- | --- | --- |
-| Git 仓库 | `https://github.com/zyzy8877/dsh-agent-bridge.git` | `main` 上的 JS 源码，可能包含尚未发版的改动。需要 Git 和可用的依赖注册表 |
-| 指定版本 | `https://github.com/zyzy8877/dsh-agent-bridge/releases/download/<tag>/dsh-codex-bridge.tgz` | 该版本的预构建附件，已打包 MCP SDK 和 Zod。待首个 Release 发布后可用 |
+2. 在 DSH 主目录下的 `profiles/desktop/cordis.patch.yml` 配置项目目录。macOS 默认主目录为 `~/.dsh`，Windows 为 `%USERPROFILE%\.dsh`。设置过 `DSH_HOME` 的用自己的路径。
 
-两个入口都不需要用户编译。DSH 按 Git 来源处理仓库地址，不会自动改用 Release 附件。不要选择 GitHub 自动生成的源码压缩包。详见 [DSH 的组合包与配置覆盖规则](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/user/develop/basic/publish.zh.md)。
+   ```yaml
+   - id: dsh-agent-bridge
+     config:
+       listenHost: 127.0.0.1
+       port: 21986
+       allowedRoots:
+         - "/Users/USERNAME/projects/example"
+   ```
 
-```yaml
-- id: codex-bridge
-  config:
-    listenHost: 127.0.0.1
-    port: 21986
-    allowedRoots:
-      - "/Users/USERNAME/projects/example"
-```
+   把示例换成你的项目绝对路径。Windows 可以写成 `"D:/Projects/example"`。默认只允许本机连接，不授权任何项目。请只填需要的项目目录。
 
-Windows 请把示例目录换成实际绝对路径，如 `"D:/Projects/example"`。同一层只保留一条 `codex-bridge`。覆盖配置时保留原有存储路径和其他自定义键，后面的配置层会替换整份 `config`。主目录的 `cordis.patch.yml` 优先级高于 desktop profile。请勿把项目根目录改成整个主目录。
+3. 完整退出并重新打开 DSH，按 [客户端配置说明](docs/clients.md) 接入 Codex、Claude Code 或 Antigravity。调用 `harness_status` 检查连接和授权目录。
+4. 第一次用，在客户端里说「为当前对话新建并绑定一个 DSH 会话」。同一个对话只需绑定一次。
+
+已有配置的用户升级后可以继续用原来的端口、授权目录、会话和令牌。主目录的 `cordis.patch.yml` 如果也设置了 `config`，会整块覆盖 desktop 配置。详见 [旧配置升级](#旧配置升级)。
+
+[远程访问](docs/remote-access.md) · [测试说明](docs/ci.md) · [变更记录](CHANGELOG.md)
 
 ## 版本号
 
@@ -167,7 +171,20 @@ Windows 请把示例目录换成实际绝对路径，如 `"D:/Projects/example"`
 
 ## 安装、升级与回退
 
-通过 DSH 添加的插件请在 DSH 中更新或移除。切换来源前先核对当前版本和数据兼容性，避免重复启用。仓库地址跟随 `main`，需要固定版本时使用指定标签的附件。升级前请妥善备份本地状态。新存储格式的自动迁移仍在计划中。
+| 安装入口 | 地址模板 | 实际加载 |
+| --- | --- | --- |
+| Git 仓库 | `https://github.com/zyzy8877/dsh-agent-bridge.git` | `main` 上的 JS 源码，可能包含尚未发版的改动。需要 Git 和可用的依赖注册表 |
+| 指定版本 | `https://github.com/zyzy8877/dsh-agent-bridge/releases/download/<tag>/dsh-codex-bridge.tgz` | 该版本的预构建附件，已打包 MCP SDK 和 Zod。待首个 Release 发布后可用 |
+
+两个入口都不需要用户编译。DSH 按 Git 来源处理仓库地址，不会自动改用 Release 附件。不要选择 GitHub 自动生成的源码压缩包。详见 [DSH 的组合包与配置覆盖规则](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/user/develop/basic/publish.zh.md)。
+
+通过 DSH 添加的插件请在 DSH 中更新或移除。切换来源前先核对当前版本和数据兼容性，避免重复启用。仓库地址默认安装 `main` 的当前提交。更新需要手动操作，重启 DSH 不会自动拉取后续提交。升级前请妥善备份本地状态。新存储格式的自动迁移仍在计划中。
+
+### 旧配置升级
+
+新插件 ID 为 `dsh-agent-bridge`。升级时，在原有配置里把 `id: codex-bridge` 改为 `id: dsh-agent-bridge` 即可。保留原有的 `name`、`config`、凭据和数据文件。若有多层配置，请一起修改。回退到旧版时把 ID 改回去。
+
+只含原有 `name`、`config` 和启用状态的旧配置可以继续读取，插件不会改写文件。新旧 ID 并存、旧条目被停用或含有其他宿主设置时，桥接会停止加载并提示检查配置。
 
 ### 旧版 macOS 手动安装器
 
@@ -246,7 +263,7 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 | 会话绑定 | `~/.dsh/storages/codex_bridge_bindings.json` |
 | 工作区路径历史 | `~/.dsh/storages/codex_bridge_workspaces.json` |
 | 远程 key | `~/.dsh/storages/codex_bridge_access.json` |
-| 插件配置（`allowedRoots`、`port`、`listenHost` 等） | `~/.dsh/profiles/desktop/cordis.patch.yml` 中的 `id: codex-bridge` 条目 |
+| 插件配置（`allowedRoots`、`port`、`listenHost` 等） | `~/.dsh/profiles/desktop/cordis.patch.yml` 中的 `id: dsh-agent-bridge` 条目 |
 
 `allowedRoots` 里已删除或未挂载的目录不授权任何目录，其余根目录照常生效；`doctor.mjs` 的“桥接配置”一项会把失效的目录列出来。
 

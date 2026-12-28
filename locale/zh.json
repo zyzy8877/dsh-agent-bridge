@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH Agent Bridge",
+    "description": "在当前对话里把任务交给 DSH，分阶段检查改动和测试结果。",
+    "detail": "docs/overview.zh.md"
+  }
+}

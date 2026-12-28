@@ -32,7 +32,7 @@ const summary = { platform: process.platform, architecture: process.arch, commit
 
 async function configure(allowedRoots) {
   await writeFile(profilePatchPath(home), JSON.stringify([
-    { id: 'codex-bridge', config: { port, listenHost: '127.0.0.1', allowedRoots } },
+    { id: 'dsh-agent-bridge', config: { port, listenHost: '127.0.0.1', allowedRoots } },
     { id: 'llm-deepseek', config: { baseURL: model.url } },
   ]));
 }

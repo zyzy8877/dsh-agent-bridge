@@ -2,7 +2,7 @@ import { createRequire, registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { hostContract, hostProperties, hostPropertyMethods } from '../src/host-contract.mjs';
@@ -41,6 +41,13 @@ for (const [service, methods] of Object.entries(hostContract)) {
 // CI 直接加载 DSH 已安装的候选包，手动桌面回归保留本地构建入口。
 const plugin = await import(process.argv[2] ? pathToFileURL(process.argv[2]).href : '../dist/index.js');
 assert.deepEqual(plugin.inject.filter(key => !ctx.get(key)), [], 'All plugin dependencies must use the service names registered by Harness');
+// 旧 ID 已停用或带有宿主级限制时，不能跳过限制、按新插件的默认配置启动。
+const profileContext = { home: root, patchPath: join(root, 'legacy.patch.yml'), overlayPaths: [] };
+const legacyHost = { get: key => key === 'profileContext' ? profileContext : undefined };
+for (const [setting, expected] of [[{ disabled: true }, /已停用/], [{ isolate: { storage: true } }, /额外的宿主配置/]]) {
+  await writeFile(profileContext.patchPath, JSON.stringify([{ id: 'codex-bridge', ...setting }]));
+  await assert.rejects(plugin.apply(legacyHost, {}), expected);
+}
 const fiber = ctx.plugin(plugin, { port: 19877, allowedRoots: [root], logDirectory: root + '/diagnostics', stateDatabasePath: root + '/storage/codex_bridge.sqlite', listenHost: '127.0.0.1', accessKeyPath: root + '/storage/access.json', bindingRegistryPath: root + '/storage/bindings.json', workspaceRegistrationPath: root + '/storage/workspace-history.json' });
 await fiber.await();
 const credential = await ctx.credentials.readRecord('codex-bridge/mcp-access');

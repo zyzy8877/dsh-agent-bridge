@@ -81,7 +81,10 @@ export async function installFromDesktop(profile, child) {
     await click('Install');
     await waitFor('识别 Git 仓库', 'document.body.innerText.includes("Git repository")');
     await click('Enable now', 240000);
-    await waitFor('组件运行', 'document.querySelector(\'[aria-label="Enable component dsh-codex-bridge"]\')?.getAttribute("aria-checked") === "true" && document.body.innerText.includes("Running")');
+    await waitFor('组件运行', 'document.querySelector(\'[aria-label="Enable component DSH Agent Bridge"]\')?.getAttribute("aria-checked") === "true" && document.body.innerText.includes("Running")');
+    await waitFor('打开概述', 'Array.from(document.querySelectorAll(\'[role="tab"]\')).some(tab => {' +
+      'if (tab.innerText.trim() !== "Overview") return false; tab.click(); return true })');
+    await waitFor('读取独立概述', 'document.body.innerText.includes("Export all") && !document.body.innerText.includes("GitHub Actions")');
     return { repository, paste };
   } finally {
     socket.close();

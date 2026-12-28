@@ -10,7 +10,7 @@ import { verifyInstalledBuild } from './plugin-build.mjs';
 // 只复制列出的运行文件，避免把旧构建、本机配置或之前的安装包递归装入新包。
 const files = [
   ...manifest.files.filter(file => file !== 'src'),
-  'src/access-keys.mjs', 'src/storage-paths.mjs', 'src/host-event-fields.mjs', 'src/package-fingerprint.mjs',
+  'src/access-keys.mjs', 'src/bridge-config.mjs', 'src/storage-paths.mjs', 'src/host-event-fields.mjs', 'src/package-fingerprint.mjs',
   'dist/index.js', 'dist/index.js.LEGAL.txt', 'dist/build-info.json',
   'dist/isolated-first-binding.mjs', 'dist/isolated-first-binding.mjs.LEGAL.txt', 'dist/native-policy.mjs',
 ];

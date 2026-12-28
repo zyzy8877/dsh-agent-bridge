@@ -3,8 +3,11 @@
 import { spawnSync } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { bridgePatch } from '../src/bridge-config.mjs';
 import { bridgeStoragePaths } from '../src/storage-paths.mjs';
 import { appExecutable, credentialsPath, dshHome, hostRequire, hostRuntimeEnv, hostYaml, persistenceSchemaPath, profilePatchPath, upgradeGuideDirectory } from './host-location.mjs';
+
+export { findPatchEntry } from '../src/bridge-config.mjs';
 
 // 宿主模块打包在 asar 内，普通 Node 读不到。不在宿主运行时中时，以应用自带 Node 重新执行当前脚本并沿用退出码。
 export function relaunchInHostRuntime() {
@@ -20,9 +23,7 @@ export function relaunchInHostRuntime() {
 // DSH 的组合包、desktop profile、用户主目录按顺序生效。后面的配置整块替换，
 // 不能拼接两份授权目录。只读诊断不依赖旧安装器特有的注释标记。
 export function resolveBridgeConfig(home, profileEntries, homeEntries) {
-  const profile = findPatchEntry(profileEntries, 'codex-bridge');
-  const override = findPatchEntry(homeEntries, 'codex-bridge') ?? profile;
-  if (override?.name && override.name !== 'dsh-codex-bridge') throw new Error('插件配置身份不一致');
+  const override = bridgePatch([profileEntries, homeEntries]);
   const config = override?.config ?? {};
   const port = config.port ?? 21986;
   const allowedRoots = config.allowedRoots ?? [];
@@ -83,22 +84,6 @@ export async function readPatchEntries(path) {
   const entries = document.toJS() ?? [];
   if (!Array.isArray(entries)) throw new Error('补丁文件不是条目列表：' + path);
   return entries;
-}
-
-// 条目可能嵌在 insert 列表或分组的 config 列表里。带 insert 的条目是“往某个分组里插入”，它的 id 指向分组而不是定义。
-export function findPatchEntry(entries, id) {
-  const matches = [];
-  function collect(rows) {
-    for (const row of rows) {
-      if (!row || typeof row !== 'object') continue;
-      if (row.id === id && !row.insert) matches.push(row);
-      if (Array.isArray(row.insert)) collect(row.insert);
-      if (Array.isArray(row.config)) collect(row.config);
-    }
-  }
-  collect(entries);
-  if (matches.length > 1) throw new Error('同一补丁中有重复的 ' + id + ' 条目，请先合并配置');
-  return matches[0];
 }
 
 // 检查用户对沙箱策略的覆盖条目。宿主对覆盖条目的 config 是整体替换；额外可写目录只要有一个不合规，
