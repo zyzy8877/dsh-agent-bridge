@@ -1,6 +1,7 @@
 import test from 'node:test';
+import { assertPrivatePath } from './filesystem-access.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -36,7 +37,7 @@ test('建库后可重开，文件仅属主可读写，拒绝外来库与更高�
   const record = plan();
   first.commit(record);
   first.close();
-  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  await assertPrivatePath(path, 0o600);
   const reopened = openPlanStore(path);
   assert.equal(reopened.load(record.id).id, record.id);
   reopened.close();

@@ -26,10 +26,10 @@ test('前缀相同的兄弟目录、经符号链接绕出去的目录都不在�
   const { base, allowed, outside } = await fixture(t);
   await mkdir(join(base, 'allowed-sibling'));
   assert.equal(await withinAllowedRoots([allowed], join(base, 'allowed-sibling')), false);
-  await symlink(outside, join(allowed, 'escape'));
+  await symlink(outside, join(allowed, 'escape'), 'junction');
   // 调用方传入的是已解析的真实路径：链接解析后落在白名单之外。
   assert.equal(await withinAllowedRoots([allowed], await realpath(join(allowed, 'escape'))), false);
   // 根目录本身是链接时按它指向的真实目录判断。
-  await symlink(allowed, join(base, 'alias'));
+  await symlink(allowed, join(base, 'alias'), 'junction');
   assert.equal(await withinAllowedRoots([join(base, 'alias')], join(allowed, 'project')), true);
 });

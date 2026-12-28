@@ -1,4 +1,4 @@
-name: 插件安装验证
+name: 桥接插件双平台验收
 
 on:
   push:
@@ -6,37 +6,64 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  candidate:
-    runs-on: macos-latest
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - name: 为 Windows 权限测试创建独立的用户临时目录
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "bridge-$([guid]::NewGuid())")
+          $acl = Get-Acl -LiteralPath $dir.FullName
+          $acl.SetAccessRuleProtection($true, $false)
+          $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+          $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+          $acl.SetAccessRule($rule)
+          Set-Acl -LiteralPath $dir.FullName -AclObject $acl
+          "TEMP=$($dir.FullName)" >> $env:GITHUB_ENV
+          "TMP=$($dir.FullName)" >> $env:GITHUB_ENV
+      - name: 执行全部单元测试并记录实际用例清单
+        run: pnpm run test:ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
-          node-version: '22.22.3'
-          package-manager-cache: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+          name: evidence-unit-${{ runner.os }}
+          path: reports/unit-*.json
+          if-no-files-found: error
+
+  candidate:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: '12.15.0'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - name: 校验版本标签与 main 提交
         if: github.ref_type == 'tag'
         run: node scripts/check-release-tag.mjs
-      - name: 在构建前验证干净的 Git 提交
-        run: pnpm run test:smoke source
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run check
-      - run: pnpm test
       - run: pnpm run package:release
-      - run: pnpm run test:smoke release
-      # 两个平台消费同一份文件。正式发布还需独立工具包与真实客户端的验收记录。
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dsh-bridge-${{ github.sha }}
@@ -45,26 +72,62 @@ jobs:
             dist/SHA256SUMS
           if-no-files-found: error
 
-  windows:
+  integration:
     needs: candidate
-    runs-on: windows-latest
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
         with:
-          node-version: '22.22.3'
-          package-manager-cache: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: '12.15.0'
-      - run: pnpm run test:smoke source
+          # DSH 0.4.0-rc.1 的 Node 要求高于插件本身。
+          node-version: '26.15.1'
+      - name: 干净 Git 检出，不借用构建产物和开发依赖
+        run: pnpm run test:smoke source
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dsh-bridge-${{ github.sha }}
           path: dist
       - run: pnpm run test:smoke release
-      - run: node --test test/distribution.test.mjs test/client-access.test.mjs
+      - name: 为原生契约检查准备仓库运行依赖
+        run: pnpm install --prod --ignore-scripts --frozen-lockfile
+      - name: 真实 DSH 加回环模型，逐一验证两种安装、审核与重启
+        run: pnpm run test:dsh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-dsh-${{ runner.os }}
+          path: reports/dsh-*.json
+          if-no-files-found: error
+
+  verify:
+    needs: [unit, candidate, integration]
+    if: always()
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: 阻止缺失、跳过、取消或失败的前置任务放行
+        if: needs.unit.result != 'success' || needs.candidate.result != 'success' || needs.integration.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dsh-bridge-${{ github.sha }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: evidence-*
+          merge-multiple: true
+          path: reports
+      - name: 检查两个系统的用例指纹、提交、宿主版本与安装包摘要
+        run: node scripts/verify-ci.mjs

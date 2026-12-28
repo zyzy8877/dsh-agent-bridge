@@ -38,7 +38,8 @@ for (const [service, methods] of Object.entries(hostContract)) {
   for (const method of methods) target[method] ??= () => {};
   for (const property of hostProperties[service] ?? []) target[property] ??= Object.fromEntries((hostPropertyMethods[service]?.[property] ?? []).map(method => [method, () => {}]));
 }
-const plugin = await import('../dist/index.js');
+// CI 直接加载 DSH 已安装的候选包，手动桌面回归保留本地构建入口。
+const plugin = await import(process.argv[2] ? pathToFileURL(process.argv[2]).href : '../dist/index.js');
 assert.deepEqual(plugin.inject.filter(key => !ctx.get(key)), [], 'All plugin dependencies must use the service names registered by Harness');
 const fiber = ctx.plugin(plugin, { port: 19877, allowedRoots: [root], logDirectory: root + '/diagnostics', stateDatabasePath: root + '/storage/codex_bridge.sqlite', listenHost: '127.0.0.1', accessKeyPath: root + '/storage/access.json', bindingRegistryPath: root + '/storage/bindings.json', workspaceRegistrationPath: root + '/storage/workspace-history.json' });
 await fiber.await();

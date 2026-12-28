@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { protectUpgradeFiles, preserveProfileRegistration, bridgeStorageFiles } from '../scripts/upgrade-preservation.mjs';
 
@@ -49,10 +49,12 @@ test('升级保护检测配置改写、删除和补建，不覆盖并发修改',
 });
 
 test('受保护的桥接状态文件清单：同一主目录下的 8 个文件，含状态库旁路文件', () => {
-  const files = bridgeStorageFiles('/home/test/.dsh');
+  const home = join(tmpdir(), '测试路径', '.dsh');
+  const storage = join(home, 'storages');
+  const files = bridgeStorageFiles(home);
   assert.equal(files.length, 8);
-  assert.ok(files.every(path => path.startsWith('/home/test/.dsh/storages/')));
+  assert.ok(files.every(path => dirname(path) === storage));
   for (const name of ['codex_bridge.sqlite', 'codex_bridge.sqlite-wal', 'codex_bridge.sqlite-shm', 'codex_bridge_bindings.json', 'codex_bridge_access.json', 'workspace.json']) {
-    assert.ok(files.includes('/home/test/.dsh/storages/' + name), name);
+    assert.ok(files.includes(join(storage, name)), name);
   }
 });

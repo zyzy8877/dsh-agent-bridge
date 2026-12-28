@@ -1,6 +1,7 @@
 import test from 'node:test';
+import { restrictTestDirectory } from './filesystem-access.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, access, chmod } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { backupProfile, completeInstallation, pruneInstallSnapshots, installSnapshotName, restoreProfile, restorePluginPackage } from '../scripts/profile-backup.mjs';
@@ -239,16 +240,18 @@ test('远程 key 文件随快照备份与恢复；没有这一项的旧快照照
 test('退版准备到一半失败时不留下临时的插件副本与登记文件', async t => {
   const root = await mkdtemp(join(tmpdir(), 'bridge-restore-leftover-'));
   const profile = join(root, 'profile');
-  t.after(async () => { await chmod(profile, 0o755); await rm(root, { recursive: true }); });
+  t.after(() => rm(root, { recursive: true }));
   const registration = { dependencies: { 'dsh-codex-bridge': 'file:old.tgz' } };
   await installedMetadata(profile);
   await writeFile(join(profile, 'package.json'), JSON.stringify(registration));
   const backup = join(root, 'backup');
   await backupProfile({ profile, storagePath: join(root, 'state.json'), codexConfig: join(root, 'config.toml') }, backup);
   // 登记所在目录不可写：插件副本已经放进 node_modules，随后写登记的临时文件失败。
-  await chmod(profile, 0o555);
-  await assert.rejects(restorePluginPackage(profile, backup, registration), { code: 'EACCES' });
-  await chmod(profile, 0o755);
+  const restore = await restrictTestDirectory(profile, 'read-only');
+  try {
+    await assert.rejects(restorePluginPackage(profile, backup, registration), fault =>
+      ['EACCES', 'EPERM'].includes(fault.code) && fault.path?.startsWith(join(profile, 'package.json.')));
+  } finally { await restore(); }
   assert.deepEqual((await readdir(join(profile, 'node_modules'))).sort(), ['dsh-codex-bridge']);
   assert.deepEqual((await readdir(profile)).sort(), ['node_modules', 'package.json']);
 });

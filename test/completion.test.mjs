@@ -1,6 +1,7 @@
 import test from 'node:test';
+import { restrictTestDirectory } from './filesystem-access.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile, readFile, readdir, chmod, realpath } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile, readdir, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +12,7 @@ import { artifactDigest } from './fixtures.mjs';
 async function fixture(t, sessionBindings) {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'bridge-completion-')));
   const setup = testQueue(cwd, { sessionBindings });
-  t.after(async () => { await setup.queue.close(); await chmod(cwd, 0o700); await rm(cwd, { recursive: true }); });
+  t.after(async () => { await setup.queue.close(); await rm(cwd, { recursive: true }); });
   return { cwd, ...setup };
 }
 
@@ -70,14 +71,17 @@ test('最终验收记录拒绝缺项、未验证、自述、重复证据和仅�
 
 test('只读任务不需要可写目录且保留源文件', async t => {
   const { cwd, queue, executor } = await fixture(t);
-  await writeFile(join(cwd, 'answer.txt'), '42'); await chmod(cwd, 0o500);
-  const before = await readdir(cwd);
-  executor.preflight = async () => ({ checkedAt: new Date().toISOString(), mode: 'read-only' });
-  const plan = await queue.submit(contractRequest(cwd, 'read-only'));
-  executor.finish(plan.stages[0].sessionId); await refresh(queue);
-  const proofs = [await proof(cwd)]; await stagePass(queue, plan, proofs);
-  assert.equal((await queue.reviewPlan(taskReview(queue.get(plan.id), proofs))).completion, 'completed');
-  assert.equal(queue.get(plan.id).stages[0].access, 'read-only'); assert.deepEqual(await readdir(cwd), before); assert.equal(await readFile(join(cwd, 'answer.txt'), 'utf8'), '42');
+  await writeFile(join(cwd, 'answer.txt'), '42');
+  const restore = await restrictTestDirectory(cwd, 'read-only');
+  try {
+    const before = await readdir(cwd);
+    executor.preflight = async () => ({ checkedAt: new Date().toISOString(), mode: 'read-only' });
+    const plan = await queue.submit(contractRequest(cwd, 'read-only'));
+    executor.finish(plan.stages[0].sessionId); await refresh(queue);
+    const proofs = [await proof(cwd)]; await stagePass(queue, plan, proofs);
+    assert.equal((await queue.reviewPlan(taskReview(queue.get(plan.id), proofs))).completion, 'completed');
+    assert.equal(queue.get(plan.id).stages[0].access, 'read-only'); assert.deepEqual(await readdir(cwd), before); assert.equal(await readFile(join(cwd, 'answer.txt'), 'utf8'), '42');
+  } finally { await restore(); }
 });
 
 test('范围外变化由Codex核查并记录，桥接不自动覆盖或回滚用户内容', async t => {

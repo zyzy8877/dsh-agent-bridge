@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { assertPrivatePath } from './filesystem-access.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, readdir, stat, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -43,8 +44,8 @@ test('metadata logs and gzip export exclude secrets, prompts, error text and raw
   const capture = await bundleContents(exported);
   assert.equal(JSON.stringify(capture).includes(secret), false);
   assert.equal(capture.events[0].plan_id, planId);
-  assert.equal((await stat(exported.path)).mode & 0o777, 0o600);
-  assert.equal((await stat(directory)).mode & 0o777, 0o700);
+  await assertPrivatePath(exported.path, 0o600);
+  await assertPrivatePath(directory, 0o700);
 });
 
 test('size rotation produces valid gzip and enforces archive count', async t => {

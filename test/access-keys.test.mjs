@@ -1,6 +1,7 @@
 import test from 'node:test';
+import { assertPrivatePath } from './filesystem-access.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +20,7 @@ test('增删列密钥：文件 0600，重名与非法名称被拒，列表不含
   const path = await keyFile(t);
   const created = addAccessKey(path, 'laptop');
   assert.equal(created.token.length, 64);
-  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  await assertPrivatePath(path, 0o600);
   assert.throws(() => addAccessKey(path, 'laptop'), /DUPLICATE/);
   for (const name of ['Laptop', 'local', '-x', 'a'.repeat(33)]) assert.throws(() => addAccessKey(path, name), /ACCESS_KEY_NAME/);
   addAccessKey(path, 'phone');

@@ -1,6 +1,7 @@
 import test from 'node:test';
+import { restrictTestDirectory } from './filesystem-access.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, realpath, open, mkdir, chmod, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, open, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -10,11 +11,12 @@ import { submitSchema } from '../src/records.mjs';
 test('大文件和不可枚举子目录不阻碍派发、续跑、审查记录或状态查询', async t => {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'bridge-no-audit-')));
   const protectedDirectory = join(cwd, 'original-material');
-  await mkdir(protectedDirectory); await chmod(protectedDirectory, 0o000);
+  await mkdir(protectedDirectory);
+  const restore = await restrictTestDirectory(protectedDirectory, 'no-list');
   const large = await open(join(cwd, 'existing-large.bin'), 'w');
   await large.truncate(256 * 1024 * 1024); await large.close();
   const { queue, executor } = testQueue(cwd);
-  t.after(async () => { await queue.close(); await chmod(protectedDirectory, 0o700); await rm(cwd, { recursive: true }); });
+  t.after(async () => { await queue.close(); await restore(); await rm(cwd, { recursive: true }); });
   const request = submitSchema.parse({ ...planRequest(cwd, 1),
     contract: { objective: '记录Codex按任务范围作出的验收', criteria: [{ id: 'done', description: 'Codex完成独立检查' }], permissionCeiling: 'workspace-write', writePaths: ['output.txt'] },
     stages: [{ title: '任务', instructions: '按任务范围执行', acceptance: 'Codex独立验收', access: 'workspace-write', writePaths: ['output.txt'] }],

@@ -35,6 +35,7 @@
     "scripts/mcp-client.cmd",
     "docs/remote-access.md",
     "docs/clients.md",
+    "docs/ci.md",
     "CHANGELOG.md"
   ],
   "dsh": {
@@ -49,6 +50,8 @@
     "test:upgrade": "pnpm run build && node scripts/upgrade-regression.mjs",
     "test:binding": "pnpm run build && node scripts/binding-regression.mjs",
     "test:smoke": "node test/package-smoke.mjs",
+    "test:dsh": "node test/dsh-integration.mjs",
+    "test:ci": "node --test --test-reporter=./scripts/ci-reporter.mjs \"test/*.test.mjs\"",
     "check": "node scripts/check.mjs"
   },
   "peerDependencies": {

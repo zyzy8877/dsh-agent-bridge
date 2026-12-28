@@ -21,8 +21,8 @@ test('升级门禁拒绝缺失或指纹错误的回归构建，不启动测试�
     await writeFile(join(root, 'dist/isolated-first-binding.mjs'), 'throw new Error("不得执行未验证文件");');
     await assert.rejects(verifyBindingRegression(), /隔离测试构建指纹不匹配/);
     // 安装包可能从符号链接路径运行；入口判断不能静默跳过门禁而返回成功。
-    const alias = join(root, 'entry.mjs');
-    await symlink(join(root, 'scripts/binding-regression.mjs'), alias);
+    const alias = join(root, 'linked-scripts', 'binding-regression.mjs');
+    await symlink(join(root, 'scripts'), join(root, 'linked-scripts'), 'junction');
     const rejected = spawnSync(process.execPath, [alias], { encoding: 'utf8' });
     assert.notEqual(rejected.status, 0);
     assert.match(rejected.stderr, /隔离测试构建指纹不匹配/);

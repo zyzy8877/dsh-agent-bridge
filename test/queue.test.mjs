@@ -190,7 +190,7 @@ test('follow-up is deduplicated and uses the same session', async t => {
 test('canonical directory validation rejects symlink escapes', async t => {
   const { cwd, queue } = await fixture(t);
   const escape = join(cwd, 'escape');
-  await symlink(tmpdir(), escape);
+  await symlink(tmpdir(), escape, 'junction');
   await assert.rejects(queue.submit(planRequest(escape)), /allowedRoots/);
 });
 

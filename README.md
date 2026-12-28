@@ -1,4 +1,6 @@
-# Codex—Harness 本机任务桥接
+# DSH Agent Bridge
+
+GitHub 仓库使用 `dsh-agent-bridge`。为了让已有安装能沿用任务、会话绑定和凭据，包名继续使用 `dsh-codex-bridge`，插件 ID 继续使用 `codex-bridge`。
 
 DeepSeek Harness（DSH）桌面版的插件。它在 Harness 进程里提供一个鉴权的 MCP 服务，让 Codex 把分阶段的任务派发给绑定的 DSH 会话，并在每个阶段结束后由 Codex 独立验收。
 
@@ -10,7 +12,7 @@ DeepSeek Harness（DSH）桌面版的插件。它在 Harness 进程里提供一�
 
 ## 从 DSH 安装
 
-当前是开源适配中的候选版本。两种安装来源均已通过本地模拟宿主测试，GitHub 在线安装、macOS 与 Windows 真实桌面端和六个客户端仍待完整验收。
+当前是开源适配中的候选版本。两种本地安装来源已在 macOS 的真实 DSH 中用模拟模型验证。GitHub 在线安装、Windows、桌面应用界面和六个真实客户端仍待完整验收。
 
 1. 在 DSH 的添加插件界面粘贴仓库首页地址并启用插件。仓库公开后，将下表中的 `<owner>` 替换为实际所有者。两种来源只启用一种。
 2. 默认监听 `127.0.0.1:21986`，不授权任何项目。在 DSH 主目录的 `profiles/desktop/cordis.patch.yml` 中增加或更新下方条目。macOS 默认为 `~/.dsh`，Windows 默认为 `%USERPROFILE%\.dsh`，自定义时以 `DSH_HOME` 为准。
@@ -18,8 +20,8 @@ DeepSeek Harness（DSH）桌面版的插件。它在 Harness 进程里提供一�
 
 | 安装入口 | 地址模板 | 实际加载 |
 | --- | --- | --- |
-| 仓库首页 | `https://github.com/<owner>/dsh-codex-bridge` | `main` 上的 JS 源码，可能包含尚未发版的改动。需要 Git 和可用的依赖注册表 |
-| 指定版本 | `https://github.com/<owner>/dsh-codex-bridge/releases/download/<tag>/dsh-codex-bridge.tgz` | 该版本的预构建附件，已打包 MCP SDK 和 Zod。待首个 Release 发布后可用 |
+| 仓库首页 | `https://github.com/<owner>/dsh-agent-bridge` | `main` 上的 JS 源码，可能包含尚未发版的改动。需要 Git 和可用的依赖注册表 |
+| 指定版本 | `https://github.com/<owner>/dsh-agent-bridge/releases/download/<tag>/dsh-codex-bridge.tgz` | 该版本的预构建附件，已打包 MCP SDK 和 Zod。待首个 Release 发布后可用 |
 
 两个入口都不需要用户编译。DSH 按 Git 来源处理仓库首页，不会自动改用 Release 附件。不要选择 GitHub 自动生成的源码压缩包。详见 [DSH 的组合包与配置覆盖规则](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/user/develop/basic/publish.zh.md)。
 
@@ -283,7 +285,9 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 - `pnpm run package:release` 在临时目录生成独立清单，输出 `dist/dsh-codex-bridge.tgz` 和 `dist/SHA256SUMS`。根目录的 `pnpm pack` 打包源码入口。
 - `pnpm run test:smoke source` 从当前本地 Git 提交安装，工作树中的运行源码应与 HEAD 一致。用 `pnpm run test:smoke release` 检查预构建包，两者都在临时目录中使用模拟的 DSH 模块和独立凭据。
 - `pnpm run test:upgrade` 另行构建并运行首次绑定回归、安装故障注入和模拟安装成功路径。需要真实 macOS 宿主环境。
-- [GitHub Actions](.github/workflows/ci.yml) 对 `main`、合并请求和版本标签检查安装路径。版本标签需匹配包版本和 `main` 的同一提交。当前工作流只生成候选产物，Windows 复测与 macOS 相同的文件。正式自动发布要等两端独立工具和完整验收就绪后再接入。
+- `pnpm run test:ci` 与 `pnpm test` 使用相同的单元测试集合，额外记录实际运行的用例摘要、失败、跳过与取消数量。
+- `pnpm run test:dsh` 用真实 DSH 加本地模拟模型，分别从当前 Git 提交和预构建包安装、运行任务、审核并重启。先生成候选包，运行时使用 Node 26.15.1。无需个人 API 密钥。
+- [GitHub Actions 双平台检查](.github/workflows/ci.yml) 同时覆盖 macOS 和 Windows。先核对相同提交、测试集合、宿主版本和候选包摘要，再判定流水线状态。详见[测试分层与复现](docs/ci.md)。正式发布需要独立恢复工具和真实客户端验收。
 - `pnpm run check`：语法检查。
 - 原生测试需要 Harness 自带的运行时，先 `pnpm run build`：
 
