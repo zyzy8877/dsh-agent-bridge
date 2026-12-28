@@ -7,6 +7,7 @@ import { promisify, isDeepStrictEqual } from 'node:util';
 import { capturePluginReferences, lockWithoutBridge, readOptionalFile } from './upgrade-preservation.mjs';
 import { bridgePatchConfig } from './profile-patch.mjs';
 import { bridgeStoragePaths } from '../src/storage-paths.mjs';
+import { sourceFingerprint } from '../src/package-fingerprint.mjs';
 import { appExecutable } from './host-location.mjs';
 
 const executeFile = promisify(execFile);
@@ -47,11 +48,12 @@ async function legacyTargets(directory, files) {
   return fileTargets(paths);
 }
 
-async function pluginFingerprints(directory) {
-  const base = join(directory, 'installed-plugin');
+async function pluginFingerprints(base) {
   const packageBytes = await readFile(join(base, 'package.json'));
+  if (JSON.parse(packageBytes).main === 'src/index.mjs') {
+    return { package: digest(packageBytes), bundle: sourceFingerprint(base) };
+  }
   const buildBytes = await readFile(join(base, 'dist/build-info.json'));
-  JSON.parse(packageBytes);
   JSON.parse(buildBytes);
   return { package: digest(packageBytes), build: digest(buildBytes), bundle: digest(await readFile(join(base, 'dist/index.js'))) };
 }
@@ -83,7 +85,7 @@ export async function backupProfile(locations, destination) {
   if (entry) {
     await cp(installed, join(destination, 'installed-plugin'), { recursive: true, dereference: true });
     manifest.plugin = true;
-    manifest.pluginFiles = await pluginFingerprints(destination);
+    manifest.pluginFiles = await pluginFingerprints(join(destination, 'installed-plugin'));
     manifest.pluginBundle = manifest.pluginFiles.bundle;
   }
   await writeFile(join(destination, 'backup-manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
@@ -109,7 +111,7 @@ async function verifiedSnapshot(directory) {
   }
   const registration = JSON.parse(await readFile(join(directory, 'desktop-package.json'), 'utf8'));
   if (manifest.plugin) {
-    const actual = await pluginFingerprints(directory);
+    const actual = await pluginFingerprints(join(directory, 'installed-plugin'));
     if (actual.bundle !== manifest.pluginBundle || (manifest.targets && !isDeepStrictEqual(actual, manifest.pluginFiles))) {
       throw new Error('插件备份指纹不匹配');
     }
@@ -216,7 +218,7 @@ export async function restorePluginPackage(profile, backup, registration) {
   try {
     if (saved.plugin) {
       const previous = join(backup, 'installed-plugin');
-      if (digest(await readFile(join(previous, 'dist/index.js'))) !== saved.pluginBundle) throw new Error('备份插件指纹不匹配');
+      if ((await pluginFingerprints(previous)).bundle !== saved.pluginBundle) throw new Error('备份插件指纹不匹配');
       await cp(previous, staged, { recursive: true, dereference: true });
     }
     const priorManifest = await readFile(join(backup, 'desktop-package.json'));
@@ -241,7 +243,7 @@ export async function restorePluginPackage(profile, backup, registration) {
     for (const leftover of [staged, manifestTemp, lockTemp]) await rm(leftover, { recursive: true, force: true }).catch(() => {});
     throw fault;
   }
-  if (saved.plugin && digest(await readFile(join(installed, 'dist/index.js'))) !== saved.pluginBundle) throw new Error('恢复后插件指纹不一致');
+  if (saved.plugin && (await pluginFingerprints(installed)).bundle !== saved.pluginBundle) throw new Error('恢复后插件指纹不一致');
   if (!isDeepStrictEqual(targetManifest, await readFile(manifestPath)) || !isDeepStrictEqual(oldLock, await readOptionalFile(lockPath))) {
     throw new Error('恢复后登记校验失败');
   }

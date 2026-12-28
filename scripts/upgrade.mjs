@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { readFile, realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { readBridgeConfig, readLocalToken } from './host-runtime.mjs';
+import { readProfileLocations } from './upgrade-preservation.mjs';
 import { appBundle, appExecutable, hostRuntimeEnv } from './host-location.mjs';
 import { assertHarnessStopped, installRestoredExitCode } from './profile-backup.mjs';
 import { executingStates } from '../src/stage-states.mjs';
@@ -25,6 +26,7 @@ export function executingStagesIn(planListReply) {
 
 // 在宿主运行时里执行：读配置，并向运行中的桥接询问活动情况。只读，输出一行 JSON，不含令牌。
 async function probe() {
+  await readProfileLocations();
   const config = await readBridgeConfig();
   const report = { port: config.port, allowedRoots: config.allowedRoots, bridge: 'unreachable' };
   const token = await readLocalToken().catch(() => undefined);
@@ -87,8 +89,7 @@ function step(label, file, args, options = {}) {
 }
 
 async function main() {
-  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-  const archive = manifest.name + '-' + manifest.version + '.tgz';
+  const archive = 'dist/dsh-codex-bridge.tgz';
   const wasRunning = await harnessRunning();
   const before = runProbe();
   if (!before.allowedRoots.length) throw new Error('桥接配置里没有 allowedRoots；首次安装请按 README 手工执行');
@@ -102,7 +103,7 @@ async function main() {
   } else console.log('Harness 没有在运行，直接安装。');
 
   // 构建与打包放在退出之前：失败时 Harness 不受影响。
-  if (!step('构建', 'pnpm', ['run', 'build']) || !step('打包 ' + archive, 'pnpm', ['pack'])) {
+  if (!step('构建并打包 ' + archive, 'pnpm', ['run', 'package:release'])) {
     console.error('\n构建或打包失败，Harness 未受影响。'); process.exitCode = 1; return;
   }
   const expected = JSON.parse(await readFile(new URL('../dist/build-info.json', import.meta.url), 'utf8'));

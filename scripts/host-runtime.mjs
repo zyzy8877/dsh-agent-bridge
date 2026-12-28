@@ -2,9 +2,8 @@
 // 应用包和 Harness 主目录里各样东西的位置见 host-location.mjs。
 import { spawnSync } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { bridgeStoragePaths } from '../src/storage-paths.mjs';
-import { bridgePatchConfig } from './profile-patch.mjs';
 import { appExecutable, credentialsPath, dshHome, hostRequire, hostRuntimeEnv, hostYaml, persistenceSchemaPath, profilePatchPath, upgradeGuideDirectory } from './host-location.mjs';
 
 // 宿主模块打包在 asar 内，普通 Node 读不到。不在宿主运行时中时，以应用自带 Node 重新执行当前脚本并沿用退出码。
@@ -18,13 +17,25 @@ export function relaunchInHostRuntime() {
   process.exit(outcome.status ?? 1);
 }
 
-// 读取 cordis.patch.yml 托管块中的 codex-bridge 配置，补上与插件相同的默认值。yaml 来自应用包，须在宿主运行时中调用。
+// DSH 的组合包、desktop profile、用户主目录按顺序生效。后面的配置整块替换，
+// 不能拼接两份授权目录。只读诊断不依赖旧安装器特有的注释标记。
+export function resolveBridgeConfig(home, profileEntries, homeEntries) {
+  const override = findPatchEntry(homeEntries, 'codex-bridge') ?? findPatchEntry(profileEntries, 'codex-bridge');
+  if (override?.name && override.name !== 'dsh-codex-bridge') throw new Error('插件配置身份不一致');
+  const config = override?.config ?? {};
+  const port = config.port ?? 21986;
+  const allowedRoots = config.allowedRoots ?? [];
+  if (!Number.isInteger(port) || port < 1024 || port > 65535 || !Array.isArray(allowedRoots) ||
+      !allowedRoots.every(root => typeof root === 'string' && isAbsolute(root))) {
+    throw new Error('请检查桥接端口和项目绝对路径');
+  }
+  return { ...config, port, listenHost: config.listenHost ?? '127.0.0.1', allowedRoots, ...bridgeStoragePaths(home, config) };
+}
+
 export async function readBridgeConfig(home = dshHome) {
-  const text = await readFile(profilePatchPath(home), 'utf8');
-  const config = bridgePatchConfig(text);
-  if (!config) throw new Error('找不到桥接配置块（# BEGIN CODEX HARNESS BRIDGE）');
-  return { ...config, port: config.port ?? 21986, listenHost: config.listenHost ?? '0.0.0.0', allowedRoots: config.allowedRoots ?? [],
-    ...bridgeStoragePaths(home, config) };
+  const profile = await readPatchEntries(profilePatchPath(home));
+  const local = await readPatchEntries(join(home, 'cordis.patch.yml'));
+  return resolveBridgeConfig(home, profile, local);
 }
 
 // 读取桥接存放在宿主凭据里的本机令牌；尚未生成时返回 undefined。须在宿主运行时中调用，调用方不得输出它。
@@ -62,7 +73,13 @@ export function upgradeNotesSince(baseline, notes) {
 
 // 读取一个补丁文件的全部条目，只用于诊断：`!!js` 表达式不求值，按原文字符串返回。须在宿主运行时中调用。
 export async function readPatchEntries(path) {
-  const entries = hostYaml().parseDocument(await readFile(path, 'utf8')).toJS();
+  let text;
+  try { text = await readFile(path, 'utf8'); }
+  catch (fault) { if (fault.code === 'ENOENT') return []; throw fault; }
+  if (!text.trim()) return [];
+  const document = hostYaml().parseDocument(text);
+  if (document.errors.length) throw new Error('补丁 YAML 无法解析 ' + path);
+  const entries = document.toJS() ?? [];
   if (!Array.isArray(entries)) throw new Error('补丁文件不是条目列表：' + path);
   return entries;
 }

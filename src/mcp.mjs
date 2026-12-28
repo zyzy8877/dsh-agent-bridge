@@ -189,7 +189,7 @@ async function listenHttp({ host, port, guard, queue, diagnostics, journal, buil
 }
 
 
-// 这里的默认值只供测试使用；插件入口总是传入配置的 listenHost（默认 0.0.0.0）。remoteKeys 每次调用返回当前有效的远程密钥列表。
+// 这里的默认值只供测试使用；插件入口总是传入配置的 listenHost（默认 127.0.0.1）。remoteKeys 每次调用返回当前有效的远程密钥列表。
 export function listenMcp({ queue, diagnostics, token, port, host = '127.0.0.1', remoteKeys = () => [], clock, journal = silentJournal, buildFingerprint }) {
   const guard = createAccessGuard({ localToken: token, remoteKeys, ...(clock ? { clock } : {}) });
   return listenHttp({ host, port, guard, queue, diagnostics, journal, buildFingerprint });

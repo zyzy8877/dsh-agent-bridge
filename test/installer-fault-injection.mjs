@@ -91,7 +91,7 @@ try {
     'successful-gate-control', 'partial-package', 'concurrent-lock', 'cli-success', 'cli-success-profile-change', 'cli-success-lock-change', 'before-cli-edit', 'after-detach-lock-edit']) {
     const fixture = join(root, fault); const testHome = join(fixture, 'home'); const target = join(fixture, 'candidate');
     await mkdir(target, { recursive: true });
-    for (const filename of ['scripts', 'dist', 'package.json', 'src/storage-paths.mjs']) {
+    for (const filename of ['scripts', 'dist', 'package.json', 'src/storage-paths.mjs', 'src/package-fingerprint.mjs']) {
       await cp(join(source, filename), join(target, filename), { recursive: true });
     }
     const threadId = randomUUID(); const sessionId = randomUUID(); const cwd = join(testHome, 'project');

@@ -5,6 +5,7 @@ import { assertHarnessStopped, backupProfile, restoreProfile, restorePluginPacka
 import { readProfileLocations } from './upgrade-preservation.mjs';
 import { relaunchInHostRuntime } from './host-runtime.mjs';
 import { dshHome, hostRequire } from './host-location.mjs';
+import { pluginBuild } from './plugin-build.mjs';
 
 const argument = process.argv[2];
 if (!argument) throw new Error('Usage: rollback.mjs <backup-directory>');
@@ -32,8 +33,8 @@ if (process.argv[3] === '--restore-snapshot') {
   const installed = join(profile, 'node_modules/dsh-codex-bridge');
   const candidate = join(backup, 'installed-plugin');
   const json = async path => JSON.parse(await readFile(path, 'utf8'));
-  const currentBuild = await json(join(installed, 'dist/build-info.json'));
-  const targetBuild = await json(join(candidate, 'dist/build-info.json'));
+  const currentBuild = await pluginBuild(installed);
+  const targetBuild = await pluginBuild(candidate);
   const targetPackage = await json(join(candidate, 'package.json'));
   // 目标包必须能被当前宿主加载：用宿主自己的准入函数判断，不比较两个包的版本声明。
   const { evaluatePluginCompatibility } = hostRequire()('@deepseek-ai/dsh-app-boot');

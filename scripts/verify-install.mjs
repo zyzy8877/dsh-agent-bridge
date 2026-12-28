@@ -1,12 +1,11 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { verifyInstalledBuild } from './plugin-build.mjs';
 import { readBridgeConfig, readLocalToken } from './host-runtime.mjs';
 import { installedPluginDirectory } from './host-location.mjs';
 
 // 端口按桥接配置读取，配置改过端口时核验仍指向实际监听的地址。
 const { port } = await readBridgeConfig();
-const expected = JSON.parse(await readFile(new URL('../dist/build-info.json', import.meta.url), 'utf8'));
+const expected = await verifyInstalledBuild(fileURLToPath(new URL('../', import.meta.url)), installedPluginDirectory());
 const localToken = await readLocalToken();
 if (!localToken) throw new Error('桥接凭据尚未生成，请启动 Harness');
 const headers = { authorization: 'Bearer ' + localToken, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
@@ -30,15 +29,6 @@ const statusReply = await rpc('tools/call', { name: 'harness_status', arguments:
 if (statusReply.isError) throw new Error('运行状态接口返回错误');
 const status = JSON.parse(statusReply.content.find(block => block.type === 'text').text);
 if (!status.compatible || !status.running || status.missingServices.length || status.queueFailure) throw new Error('桥接服务未就绪');
-const installedBundle = join(installedPluginDirectory(), 'dist/index.js');
-if (createHash('sha256').update(await readFile(installedBundle)).digest('hex') !== expected.bundleSha256) throw new Error('安装文件与已验证构建不一致');
-
-const installedRegression = join(installedPluginDirectory(), 'dist/isolated-first-binding.mjs');
-if (createHash('sha256').update(await readFile(installedRegression)).digest('hex') !== expected.regressionBundleSha256) throw new Error('安装的固定回归文件与已验证构建不一致');
-
-const installedNativePolicy = join(installedPluginDirectory(), 'dist/native-policy.mjs');
-if (createHash('sha256').update(await readFile(installedNativePolicy)).digest('hex') !== expected.nativePolicySha256) throw new Error('安装的原生权限回归文件指纹不匹配');
-
 // 核验入口只读；首次配置或凭据变更必须作为另行授权的操作。
-console.log(JSON.stringify({ verified: true, version: expected.version, buildFingerprint: expected.sourceFingerprint,
+console.log(JSON.stringify({ verified: true, distribution: expected.distribution, version: expected.version, buildFingerprint: expected.sourceFingerprint,
   tools: listed.tools.length, plans: status.planCount, activity: status.activity, configurationWrites: false }, null, 2));

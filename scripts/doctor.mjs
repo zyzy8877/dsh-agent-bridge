@@ -1,6 +1,7 @@
 // 只读诊断：一次列出桥接从宿主准入到 Codex 连接的全部检查项，有问题时退出码非零。不修改任何文件或配置。
 //   node scripts/doctor.mjs
 import { readFile, realpath } from 'node:fs/promises';
+import { pluginBuild } from './plugin-build.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { readBridgeConfig, readLocalToken, relaunchInHostRuntime, readPatchEntries, findPatchEntry, sandboxPolicyOverrideIssues, readPersistenceSchema, readUpgradeNotes, upgradeNotesSince } from './host-runtime.mjs';
@@ -50,8 +51,8 @@ await check('宿主升级说明', async () => {
 });
 
 await check('已安装插件', async () => {
-  context.build = JSON.parse(await readFile(join(pluginRoot, 'dist/build-info.json'), 'utf8'));
-  return [true, context.build.version + '，构建指纹 ' + context.build.sourceFingerprint.slice(0, 12)];
+  context.build = await pluginBuild(pluginRoot);
+  return [true, context.build.version + '，' + context.build.distribution + '，源码指纹 ' + context.build.sourceFingerprint.slice(0, 12)];
 });
 
 await check('桥接配置', async () => {

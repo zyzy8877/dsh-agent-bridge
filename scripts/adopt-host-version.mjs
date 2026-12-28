@@ -77,17 +77,16 @@ export async function adoptHostVersion({ manifestPath, installedVersions, steps,
 }
 
 // 升级时安装器要求目录参数与现有配置完全一致，因此直接从配置读出，免去手工抄写。
-async function printInstallCommands(manifestPath) {
-  const { version } = JSON.parse(await readFile(manifestPath, 'utf8'));
+async function printInstallCommands() {
   let roots;
   try { roots = (await readBridgeConfig()).allowedRoots; }
   catch (fault) { console.log('\n读取桥接配置失败（' + fault.message + '），请按 README“安装、升级与回退”手工填写目录参数。'); return; }
   const quote = value => '"' + value.replaceAll('"', '\\"') + '"';
   console.log('\n要安装到 Harness，运行：node scripts/upgrade.mjs');
   console.log('它会在确认空闲后让 Harness 退出、安装、重新打开并核验。也可以手工分步：');
-  console.log('  1. pnpm pack');
+  console.log('  1. pnpm run package:release');
   console.log('  2. 退出 Harness 后运行：');
-  console.log('     ELECTRON_RUN_AS_NODE=1 ' + quote(appExecutable) + ' scripts/install.mjs dsh-codex-bridge-' + version + '.tgz ' + roots.map(quote).join(' '));
+  console.log('     ELECTRON_RUN_AS_NODE=1 ' + quote(appExecutable) + ' scripts/install.mjs dist/dsh-codex-bridge.tgz ' + roots.map(quote).join(' '));
   console.log('  3. 重新打开 Harness 后运行：');
   console.log('     ELECTRON_RUN_AS_NODE=1 ' + quote(appExecutable) + ' scripts/verify-install.mjs');
 }
@@ -132,7 +131,7 @@ async function main() {
     // 验证通过后记下这一版宿主的升级说明条目。下次宿主更新时，诊断脚本据此列出新增的条目，不必把全部条目重读一遍。
     const notesPath = fileURLToPath(new URL('../host-upgrade-notes.json', import.meta.url));
     await writeFile(notesPath, JSON.stringify({ hostVersion: version, entries: (await readUpgradeNotes()).map(note => note.id) }, null, 2) + '\n');
-    await printInstallCommands(manifestPath);
+    await printInstallCommands();
   } catch (fault) {
     console.error('\n' + fault.message);
     if (fault.restored) {

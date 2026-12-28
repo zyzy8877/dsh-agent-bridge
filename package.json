@@ -4,14 +4,14 @@
   "description": "Local authenticated MCP and durable review-gated plans inside DeepSeek Harness Desktop",
   "type": "module",
   "license": "MIT",
-  "main": "dist/index.js",
+  "main": "src/index.mjs",
   "exports": {
-    ".": "./dist/index.js",
+    ".": "./src/index.mjs",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
-    "dist",
+    "src",
     "cordis.patch.yml",
     "scripts/install.mjs",
     "scripts/install-checked-package.mjs",
@@ -29,9 +29,9 @@
     "scripts/doctor.mjs",
     "scripts/host-runtime.mjs",
     "scripts/host-location.mjs",
-    "src/access-keys.mjs",
-    "src/storage-paths.mjs",
-    "src/host-event-fields.mjs"
+    "scripts/plugin-build.mjs",
+    "docs/remote-access.md",
+    "CHANGELOG.md"
   ],
   "dsh": {
     "bundle": {
@@ -40,10 +40,12 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test test/*.test.mjs && pnpm run test:upgrade",
+    "package:release": "pnpm run build && node scripts/package-release.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
     "test:upgrade": "pnpm run build && node scripts/upgrade-regression.mjs",
     "test:binding": "pnpm run build && node scripts/binding-regression.mjs",
-    "check": "for file in src/*.mjs scripts/*.mjs; do node --check \"$file\" || exit 1; done"
+    "test:smoke": "node test/package-smoke.mjs",
+    "check": "node scripts/check.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "4.3.0",
@@ -77,9 +79,11 @@
       "optional": true
     }
   },
-  "devDependencies": {
+  "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "zod": "4.6.7",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
     "esbuild": "0.28.2"
   },
   "pnpm": {

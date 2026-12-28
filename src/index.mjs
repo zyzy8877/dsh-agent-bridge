@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { sourceFingerprint } from './package-fingerprint.mjs';
 import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import harnessPackage from '@deepseek-ai/dsh/package.json' with { type: 'json' };
@@ -23,8 +25,8 @@ export const inject = ['credentials'];
 const storageDefaults = bridgeStoragePaths(resolveDshHome());
 export const Config = schema.object({
   port: schema.natural().min(1024).max(65535).default(21986),
-  // 默认监听所有网卡；所有请求都必须带密钥。设为 127.0.0.1 即只听本机。
-  listenHost: schema.string().default('0.0.0.0'),
+  // 首次安装只允许本机连接，远程访问须由用户显式选择监听地址。
+  listenHost: schema.string().default('127.0.0.1'),
   accessKeyPath: schema.string().default(storageDefaults.accessKeyPath),
   stateDatabasePath: schema.string().default(storageDefaults.stateDatabasePath),
   allowedRoots: schema.array(String).default([]),
@@ -52,7 +54,9 @@ async function assertLegacyPlansMigrated(store, databasePath) {
   throw new Error('PLAN_STORE_MIGRATION_REQUIRED: 旧计划文件 ' + legacyPath + ' 仍有计划，状态库为空；请先人工迁移，或移走旧文件后从空库开始');
 }
 const tokenKey = credentialKey('codex-bridge', 'mcp-access');
-const buildFingerprint = typeof __BRIDGE_BUILD_ID__ === 'string' ? __BRIDGE_BUILD_ID__ : 'source';
+const distribution = typeof __BRIDGE_BUILD_ID__ === 'string' ? 'release' : 'source';
+const buildFingerprint = typeof __BRIDGE_BUILD_ID__ === 'string'
+  ? __BRIDGE_BUILD_ID__ : sourceFingerprint(fileURLToPath(new URL('../', import.meta.url)));
 
 export async function apply(ctx, config) {
   const harnessVersion = harnessPackage.version;
@@ -75,7 +79,7 @@ export async function apply(ctx, config) {
   // contract：宿主服务就绪前尚未检查，satisfied 为 null 表示未检查。
   // startupFailure：宿主服务就绪后的启动步骤失败时记录原因；Cordis 会撤销已安装的约束，桥接保持不兼容。
   const hostState = { contract: { checked: false, satisfied: null, missing: [] }, startupFailure: null };
-  const versions = { plugin: bridgePackage.version, harness: harnessVersion, tested: testedHarnessVersion, buildFingerprint };
+  const versions = { plugin: bridgePackage.version, harness: harnessVersion, tested: testedHarnessVersion, buildFingerprint, distribution };
   let shutdownPromise;
   const subscriptions = [];
   const shutdown = () => shutdownPromise ??= (async () => {

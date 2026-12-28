@@ -8,7 +8,7 @@ export async function statusReport({ versions, ctx, config, hostState, queue, st
   const adapter = executor.selfReport();
   return {
     pluginVersion: versions.plugin, harnessVersion: versions.harness, testedHarnessVersion: versions.tested, compatible: queue.compatible, running: !queue.closed,
-    buildFingerprint: versions.buildFingerprint,
+    buildFingerprint: versions.buildFingerprint, distribution: versions.distribution,
     missingServices: missingHostServices(ctx),
     hostContract: hostState.contract,
     startupFailure: hostState.startupFailure,

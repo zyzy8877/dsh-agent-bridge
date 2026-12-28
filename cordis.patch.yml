@@ -2,5 +2,6 @@
     - id: codex-bridge
       name: dsh-codex-bridge
       config:
+        listenHost: 127.0.0.1
         port: 21986
         allowedRoots: []

@@ -22,7 +22,16 @@ export async function readOptionalFile(path) {
 export async function readProfileLocations() {
   const profile = profileDirectory();
   const originalPatch = await readOptionalFile(join(profile, 'cordis.patch.yml'));
-  const storage = bridgeStoragePaths(dshHome, bridgePatchConfig(originalPatch?.toString('utf8') ?? ''));
+  const managedConfig = bridgePatchConfig(originalPatch?.toString('utf8') ?? '');
+  // DSH 原生安装由宿主管理。旧安装器不应另写一份同名配置，也不能按默认路径恢复它的自定义数据。
+  if (!managedConfig) {
+    const registration = await readOptionalFile(join(profile, 'package.json'));
+    const manifest = registration && JSON.parse(registration);
+    if (manifest?.dependencies?.['dsh-codex-bridge'] || manifest?.dsh?.profile?.bundles?.includes('dsh-codex-bridge')) {
+      throw new Error('检测到 DSH 直接管理的安装，请通过 DSH 更新或移除插件');
+    }
+  }
+  const storage = bridgeStoragePaths(dshHome, managedConfig);
   const codexHome = process.env.CODEX_HOME ? resolve(process.env.CODEX_HOME) : join(homedir(), '.codex');
   return { profile, codexConfig: join(codexHome, 'config.toml'), originalPatch,
     storagePath: join(dirname(storage.stateDatabasePath), 'codex_bridge.json'), ...storage };

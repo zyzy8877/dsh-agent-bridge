@@ -1,10 +1,8 @@
 import { build } from 'esbuild';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-const sourceHash = createHash('sha256');
-for (const filename of (await readdir('src')).filter(name => name.endsWith('.mjs')).sort()) sourceHash.update(filename).update(await readFile('src/' + filename));
-sourceHash.update(await readFile('package.json'));
-const sourceFingerprint = sourceHash.digest('hex');
+import { sourceFingerprint as fingerprintSource } from '../src/package-fingerprint.mjs';
+const sourceFingerprint = fingerprintSource('.');
 await build({
   entryPoints: ['src/index.mjs'], outfile: 'dist/index.js', bundle: true,
   platform: 'node', format: 'esm', target: 'node22', external: ['@deepseek-ai/*'],
@@ -26,6 +24,7 @@ await build({
   legalComments: 'linked',
 });
 await writeFile('dist/build-info.json', JSON.stringify({ version: JSON.parse(await readFile('package.json', 'utf8')).version, sourceFingerprint, rollbackCompatibility: 1,
+  patchSha256: createHash('sha256').update(await readFile('cordis.patch.yml')).digest('hex'),
   nativePolicySha256: createHash('sha256').update(await readFile('dist/native-policy.mjs')).digest('hex'),
   regressionBundleSha256: createHash('sha256').update(await readFile('dist/isolated-first-binding.mjs')).digest('hex'),
   bundleSha256: createHash('sha256').update(await readFile('dist/index.js')).digest('hex') }, null, 2) + '\n');
