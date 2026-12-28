@@ -45,7 +45,7 @@ pnpm run test:dsh
 
 ## 桌面版与客户端的本地验证
 
-Ubuntu CI 使用真实 DSH 的 `web` 配置。桌面应用与已登录客户端另行验证。历史提交 [`1d79223` 的桌面记录](https://github.com/chengzyzy/dsh-agent-bridge/actions/runs/52260864421)包含 macOS 和 Windows 粘贴仓库地址、安装、启用、重启及两个 CLI 的结果，仅适用于该提交。
+Ubuntu CI 使用真实 DSH 的 `web` 配置。桌面应用与已登录客户端另行验证。历史提交 [`1d79223` 的桌面记录](https://github.com/zyzy8877/dsh-agent-bridge/actions/runs/52260864421)包含 macOS 和 Windows 粘贴仓库地址、安装、启用、重启及两个 CLI 的结果，仅适用于该提交。
 
 - 在装有受支持 DSH 的设备上使用 Node 26.15.1 运行 `pnpm run test:desktop`。脚本在独立用户目录中向安装框输入地址，保留系统剪贴板。它核对 Git 来源、安装提交、源码指纹、未授权项目拒绝、授权后执行和终审记录恢复。要验证系统粘贴操作，请另按 [README](../README.md#从-dsh-安装) 在桌面应用中粘贴地址。
 - 用 `BRIDGE_TEST_CODEX` 和 `BRIDGE_TEST_CLAUDE` 指定两个客户端程序的绝对路径，运行 `pnpm run test:clients`。该命令在桌面验证的基础上，分别用自动和手动鉴权检查 Codex CLI 与 Claude Code CLI。每种鉴权创建两个独立聊天，核对当前端口和同一项已终审任务。Claude Code 使用本机 Messages 模拟服务。

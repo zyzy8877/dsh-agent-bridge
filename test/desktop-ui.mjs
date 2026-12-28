@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const repository = 'https://github.com/chengzyzy/dsh-agent-bridge';
+const repository = 'https://github.com/zyzy8877/dsh-agent-bridge.git';
 
 async function desktopTarget(profile) {
   let port;

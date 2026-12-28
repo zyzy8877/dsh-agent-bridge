@@ -39,7 +39,7 @@ async function configure(allowedRoots) {
 
 async function checkSource() {
   const lock = await readFile(join(profileDirectory(home), 'pnpm-lock.yaml'), 'utf8');
-  assert(lock.includes('https://codeload.github.com/chengzyzy/dsh-agent-bridge/tar.gz/' + commit),
+  assert(lock.includes('https://codeload.github.com/zyzy8877/dsh-agent-bridge/tar.gz/' + commit),
     '安装的远端提交与工作流不一致，检查 main 是否已更新');
   await assert.rejects(access(join(plugin, 'dist')), { code: 'ENOENT' });
   const installed = await verifyInstalledBuild('.', plugin);

@@ -12,18 +12,18 @@ DeepSeek Harness（DSH）桌面版的插件。它在 Harness 进程里提供一�
 
 ## 从 DSH 安装
 
-当前是开源适配中的候选版本。macOS 和 Windows 均有[仓库首页直装的历史验证记录](https://github.com/chengzyzy/dsh-agent-bridge/actions/runs/52260864421)。当前 GitHub Actions 仅在 Ubuntu 上检查，桌面应用与登录环境另行验证。详见[测试说明](docs/ci.md)。
+当前是开源适配中的候选版本。macOS 和 Windows 均有[仓库直装的历史验证记录](https://github.com/zyzy8877/dsh-agent-bridge/actions/runs/52260864421)。当前 GitHub Actions 仅在 Ubuntu 上检查，桌面应用与登录环境另行验证。详见[测试说明](docs/ci.md)。
 
-1. 打开 DSH 的「插件 → 添加插件」，粘贴 `https://github.com/chengzyzy/dsh-agent-bridge`，点击「安装」。来源应显示 Git 仓库。安装完成后点击「立即启用」，确认已安装列表中的 `dsh-codex-bridge` 显示运行中。无需自行编译。选择一种安装来源即可。
+1. 打开 DSH 的「插件 → 添加插件」，粘贴 `https://github.com/zyzy8877/dsh-agent-bridge.git`，点击「安装」。来源应显示 Git 仓库。安装完成后点击「立即启用」，确认已安装列表中的 `dsh-codex-bridge` 显示运行中。无需自行编译。选择一种安装来源即可。
 2. 默认监听 `127.0.0.1:21986`，不授权任何项目。在 DSH 主目录的 `profiles/desktop/cordis.patch.yml` 中增加或更新下方条目。macOS 默认为 `~/.dsh`，Windows 默认为 `%USERPROFILE%\.dsh`，自定义时以 `DSH_HOME` 为准。
 3. 完整退出并重新打开 DSH，按 [三种客户端的自动与手动鉴权示例](docs/clients.md) 配置 MCP。先调用 `harness_status`，核对安装来源、端口、目录和就绪状态，再调用 `plan_list`。
 
 | 安装入口 | 地址模板 | 实际加载 |
 | --- | --- | --- |
-| 仓库首页 | `https://github.com/chengzyzy/dsh-agent-bridge` | `main` 上的 JS 源码，可能包含尚未发版的改动。需要 Git 和可用的依赖注册表 |
-| 指定版本 | `https://github.com/chengzyzy/dsh-agent-bridge/releases/download/<tag>/dsh-codex-bridge.tgz` | 该版本的预构建附件，已打包 MCP SDK 和 Zod。待首个 Release 发布后可用 |
+| Git 仓库 | `https://github.com/zyzy8877/dsh-agent-bridge.git` | `main` 上的 JS 源码，可能包含尚未发版的改动。需要 Git 和可用的依赖注册表 |
+| 指定版本 | `https://github.com/zyzy8877/dsh-agent-bridge/releases/download/<tag>/dsh-codex-bridge.tgz` | 该版本的预构建附件，已打包 MCP SDK 和 Zod。待首个 Release 发布后可用 |
 
-两个入口都不需要用户编译。DSH 按 Git 来源处理仓库首页，不会自动改用 Release 附件。不要选择 GitHub 自动生成的源码压缩包。详见 [DSH 的组合包与配置覆盖规则](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/user/develop/basic/publish.zh.md)。
+两个入口都不需要用户编译。DSH 按 Git 来源处理仓库地址，不会自动改用 Release 附件。不要选择 GitHub 自动生成的源码压缩包。详见 [DSH 的组合包与配置覆盖规则](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/user/develop/basic/publish.zh.md)。
 
 ```yaml
 - id: codex-bridge
