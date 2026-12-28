@@ -12,7 +12,7 @@ import { appExecutable, hostRuntimeEnv } from './host-location.mjs';
 
 const execute = promisify(execFile);
 
-export async function verifyBindingRegression() {
+async function verifiedRegressionFiles() {
   const build = JSON.parse(await readFile(new URL('../dist/build-info.json', import.meta.url), 'utf8'));
   const entry = new URL('../dist/isolated-first-binding.mjs', import.meta.url);
   const regressionBytes = await readFile(entry);
@@ -21,6 +21,11 @@ export async function verifyBindingRegression() {
   const nativePolicyEntry = new URL('../dist/native-policy.mjs', import.meta.url);
   assert.equal(createHash('sha256').update(await readFile(nativePolicyEntry)).digest('hex'), build.nativePolicySha256,
     '原生代理权限测试构建指纹不匹配，停止升级');
+  return { build, entry, nativePolicyEntry };
+}
+
+export async function verifyBindingRegression() {
+  const { build, entry, nativePolicyEntry } = await verifiedRegressionFiles();
   const { verifyProtectedFiles, protectedFileCount } = await protectRegressionFiles();
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-isolated-naming-')));
   const phases = [];
@@ -53,6 +58,10 @@ export async function verifyBindingRegression() {
 }
 
 if (process.argv[1] && await realpath(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  relaunchInHostRuntime();
+  // 缺件或损坏的安装包应在尝试启动桌面运行时前被拒绝。子进程使用前仍须核对文件。
+  if (!process.versions.electron) {
+    await verifiedRegressionFiles();
+    relaunchInHostRuntime();
+  }
   console.log(JSON.stringify(await verifyBindingRegression(), null, 2));
 }

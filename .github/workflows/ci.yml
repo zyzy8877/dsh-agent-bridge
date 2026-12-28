@@ -50,8 +50,9 @@ jobs:
           path: reports/unit-*.json
           if-no-files-found: error
 
+  # 通用包一次性构建，Windows 集成无需等待 macOS 分配运行器。
   candidate:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,7 +110,7 @@ jobs:
   verify:
     needs: [unit, candidate, integration]
     if: always()
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: 阻止缺失、跳过、取消或失败的前置任务放行

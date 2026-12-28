@@ -3,6 +3,17 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { basename, relative, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
+// 只报告可定位故障的错误类型、系统调用和源码位置。断言原文可能含路径、凭据或请求正文。
+function failureLocation(error) {
+  const cause = error?.cause ?? error;
+  const code = String(cause?.code ?? cause?.name ?? '');
+  const syscall = String(cause?.syscall ?? '');
+  const frame = cause?.stack?.match(/(?:^|[\\/])((?:test|src|scripts)[\\/][\w.-]+\.mjs:\d+:\d+)/m)?.[1];
+  const check = cause?.message?.match(/^ACL_(?:CURRENT_USER_READ|UNEXPECTED_READER)/)?.[0];
+  return [error?.failureType, /^[A-Za-z0-9_]{1,40}$/.test(code) && code,
+    /^[a-z]{1,20}$/.test(syscall) && syscall, check, frame].filter(Boolean).join(' ') || '未完整运行';
+}
+
 // 由 node --test 直接加载。按文件、行号和名称比对两个系统实际运行的用例，不能只看通过数。
 export default async function* report(events) {
   const files = (await readdir('test')).filter(file => file.endsWith('.test.mjs')).sort();
@@ -19,7 +30,7 @@ export default async function* report(events) {
     cases.push([file, entry.line, entry.name]);
     if (type === 'test:fail' || entry.skip || entry.todo) {
       const location = relative(process.cwd(), entry.file) + ':' + entry.line;
-      yield location + ' ' + entry.name + ' ' + (entry.details?.error?.failureType ?? '未完整运行') + '\n';
+      yield location + ' ' + entry.name + ' ' + failureLocation(entry.details?.error) + '\n';
     }
   }
   const missing = files.filter(file => !seen.has(file));

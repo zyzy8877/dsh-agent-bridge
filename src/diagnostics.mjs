@@ -242,7 +242,8 @@ export class DiagnosticJournal {
     await this.pending;
     if (!this.opened || this.writeFault) return;
     try {
-      const file = await open(this.activePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+      // Windows 的 FlushFileBuffers 需要可写句柄。仅打开现有日志，不创建或截断。
+      const file = await open(this.activePath, constants.O_WRONLY | constants.O_NOFOLLOW);
       try { await file.sync(); } finally { await file.close(); }
     } catch (fault) { if (fault.code !== 'ENOENT') this.captureWriteFault(fault); }
   }
