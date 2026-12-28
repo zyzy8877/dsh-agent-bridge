@@ -1,4 +1,4 @@
-name: 桥接插件双平台验收
+name: 桥接插件 Ubuntu 验收
 
 on:
   push:
@@ -14,12 +14,11 @@ permissions:
 
 jobs:
   unit:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      tests: ${{ steps.suite.outputs.tests }}
+      cases_sha256: ${{ steps.suite.outputs.cases_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,29 +27,17 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
-      - name: 为 Windows 权限测试创建独立的用户临时目录
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $dir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "bridge-$([guid]::NewGuid())")
-          $acl = Get-Acl -LiteralPath $dir.FullName
-          $acl.SetAccessRuleProtection($true, $false)
-          $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
-          $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
-          $acl.SetAccessRule($rule)
-          Set-Acl -LiteralPath $dir.FullName -AclObject $acl
-          "TEMP=$($dir.FullName)" >> $env:GITHUB_ENV
-          "TMP=$($dir.FullName)" >> $env:GITHUB_ENV
       - name: 执行全部单元测试并记录实际用例清单
+        id: suite
         run: pnpm run test:ci
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: evidence-unit-${{ runner.os }}
-          path: reports/unit-*.json
+          name: evidence-unit-linux
+          path: reports/unit-linux.json
           if-no-files-found: error
 
-  # 通用包一次性构建，Windows 集成无需等待 macOS 分配运行器。
+  # 只构建一次，集成和汇总作业下载同一份候选包。
   candidate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -75,11 +62,7 @@ jobs:
 
   integration:
     needs: candidate
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,8 +86,8 @@ jobs:
         run: pnpm run test:dsh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: evidence-dsh-${{ runner.os }}
-          path: reports/dsh-*.json
+          name: evidence-dsh-linux
+          path: reports/dsh-linux.json
           if-no-files-found: error
 
   verify:
@@ -130,5 +113,8 @@ jobs:
           pattern: evidence-*
           merge-multiple: true
           path: reports
-      - name: 检查两个系统的用例指纹、提交、宿主版本与安装包摘要
+      - name: 核对 Ubuntu 测试清单、提交、宿主版本与安装包摘要
+        env:
+          UNIT_TEST_COUNT: ${{ needs.unit.outputs.tests }}
+          UNIT_CASES_SHA256: ${{ needs.unit.outputs.cases_sha256 }}
         run: node scripts/verify-ci.mjs

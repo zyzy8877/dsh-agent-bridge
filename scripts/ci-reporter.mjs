@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { basename, relative, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
@@ -14,7 +14,7 @@ function failureLocation(error) {
     /^[a-z]{1,20}$/.test(syscall) && syscall, check, frame].filter(Boolean).join(' ') || '未完整运行';
 }
 
-// 由 node --test 直接加载。按文件、行号和名称比对两个系统实际运行的用例，不能只看通过数。
+// 由 node --test 直接加载。将真实执行的用例排序后计算摘要，避免并发完成顺序影响结果。
 export default async function* report(events) {
   const files = (await readdir('test')).filter(file => file.endsWith('.test.mjs')).sort();
   const seen = new Set();
@@ -45,4 +45,8 @@ export default async function* report(events) {
   await writeFile('reports/unit-' + process.platform + '.json', JSON.stringify(evidence, null, 2) + '\n');
   yield JSON.stringify(evidence) + '\n';
   if (!passed) throw new Error('完整测试集未通过，请检查失败、缺失或跳过的测试');
+  if (process.env.GITHUB_OUTPUT) {
+    // 与上传的文件分开传递，汇总时可核对取回的报告是否来自这次单测。
+    await appendFile(process.env.GITHUB_OUTPUT, 'tests=' + counts.tests + '\ncases_sha256=' + evidence.casesSha256 + '\n');
+  }
 }

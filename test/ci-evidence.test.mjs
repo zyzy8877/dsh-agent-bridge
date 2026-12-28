@@ -3,41 +3,75 @@ import assert from 'node:assert/strict';
 import { verifyEvidence, nativeSuites } from '../scripts/ci-evidence.mjs';
 import { localModel } from './local-model.mjs';
 
-const expected = { revision: 'fixture', fingerprint: 'test-src', digest: 'test-pkg', hostVersion: 'test-host', files: 2 };
+const expected = {
+  revision: 'fixture', fingerprint: 'test-src', digest: 'test-pkg', hostVersion: 'test-host', files: 2,
+  unitRun: { tests: 3, casesSha256: 'a'.repeat(64) },
+};
 
-// 仅在内存中构造样本，绝不向正式报告目录写入替身平台的通过记录。
+// 只用内存样本测试汇总规则，不向正式报告目录写入模拟的 Linux 报告。
 function sampleReports() {
-  const reports = {};
-  for (const platform of ['darwin', 'win32']) {
-    const run = { commit: expected.revision, platform };
-    reports['unit-' + platform] = { ...run, files: 2, missing: [], casesSha256: 'a'.repeat(64),
-      counts: { tests: 3, passed: 3, failed: 0, skipped: 0, cancelled: 0, todo: 0 } };
-    reports['dsh-' + platform] = { ...run, sourceFingerprint: expected.fingerprint, archiveSha256: expected.digest,
+  const run = { commit: expected.revision, platform: 'linux' };
+  return {
+    'unit-linux': { ...run, files: 2, missing: [], casesSha256: expected.unitRun.casesSha256,
+      counts: { tests: 3, passed: 3, failed: 0, skipped: 0, cancelled: 0, todo: 0 } },
+    'dsh-linux': { ...run, sourceFingerprint: expected.fingerprint, archiveSha256: expected.digest,
       host: expected.hostVersion, profile: 'web', model: 'loopback',
       cases: [{ distribution: 'source', modelRequests: 1, completed: true, restored: true },
-        { distribution: 'release', modelRequests: 1, completed: true, restored: true, nativeSuites: [...nativeSuites] }] };
-  }
-  return reports;
+        { distribution: 'release', modelRequests: 1, completed: true, restored: true, nativeSuites: [...nativeSuites] }] },
+  };
 }
 
-test('汇总检查要求同一提交、同一批测试和同一候选包，任一平台缺失都不能放行', () => {
+test('同一提交的 Ubuntu 单测和真实 DSH 报告即可独立完成汇总', () => {
   assert.equal(verifyEvidence(sampleReports(), expected), 3);
+});
+
+test('拒绝缺失、错平台和旧提交的报告', () => {
+  for (const name of ['unit-linux', 'dsh-linux']) {
+    const reports = sampleReports();
+    delete reports[name];
+    assert.throws(() => verifyEvidence(reports, expected), /缺少验收报告/);
+    for (const mismatch of [{ platform: 'darwin' }, { platform: 'win32' }, { commit: 'stale' }]) {
+      const stale = sampleReports();
+      Object.assign(stale[name], mismatch);
+      assert.throws(() => verifyEvidence(stale, expected), assert.AssertionError);
+    }
+  }
+});
+
+test('拒绝漏测、跳过、未通过和与单测作业不一致的清单', () => {
   for (const change of [
-    reports => { delete reports['dsh-win32']; },
-    reports => { reports['unit-win32'].casesSha256 = 'b'.repeat(64); },
-    reports => { reports['unit-darwin'].counts.skipped = 1; },
-    reports => { reports['unit-win32'].missing.push('regression.test.mjs'); },
-    reports => { reports['unit-win32'].commit = 'stale'; },
-    reports => { reports['dsh-darwin'].archiveSha256 = 'other'; },
-    reports => { reports['dsh-win32'].cases.pop(); },
-    reports => { reports['dsh-win32'].cases[1].nativeSuites.pop(); },
-    reports => { reports['dsh-darwin'].cases[0].modelRequests = 0; },
-    reports => { reports['dsh-darwin'].cases[1].modelRequests = 2; },
-    reports => { reports['dsh-win32'].cases[0].restored = false; },
-    reports => { reports['dsh-win32'].cases[0].completed = false; },
+    unit => { unit.files--; },
+    unit => { unit.missing.push('regression.test.mjs'); },
+    unit => { unit.casesSha256 = 'wrong'; },
+    unit => { unit.casesSha256 = 'b'.repeat(64); },
+    unit => { unit.counts.passed--; },
+    unit => { unit.counts.tests = unit.counts.passed = 0; },
+    unit => { unit.counts.tests = unit.counts.passed = 2; },
+    ...['failed', 'skipped', 'cancelled', 'todo'].map(key => unit => { unit.counts[key] = 1; }),
   ]) {
     const reports = sampleReports();
-    change(reports);
+    change(reports['unit-linux']);
+    assert.throws(() => verifyEvidence(reports, expected), assert.AssertionError);
+  }
+});
+
+test('真实 DSH 必须验证同一候选包、两种安装来源、一次派发、终审及重启', () => {
+  for (const change of [
+    host => { host.sourceFingerprint = 'other'; },
+    host => { host.archiveSha256 = 'other'; },
+    host => { host.host = 'other'; },
+    host => { host.profile = 'other'; },
+    host => { host.model = 'other'; },
+    host => { host.cases.pop(); },
+    host => { host.cases[1].distribution = 'source'; },
+    host => { host.cases[1].nativeSuites.pop(); },
+    host => { host.cases[0].modelRequests = 0; },
+    host => { host.cases[1].modelRequests = 2; },
+    host => { host.cases[0].restored = false; },
+    host => { host.cases[1].completed = false; },
+  ]) {
+    const reports = sampleReports();
+    change(reports['dsh-linux']);
     assert.throws(() => verifyEvidence(reports, expected), assert.AssertionError);
   }
 });

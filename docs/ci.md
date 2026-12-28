@@ -1,17 +1,17 @@
-# 双平台测试与发布检查
+# Ubuntu 持续集成与本地桌面验收
 
-工作流位于 [ci.yml](../.github/workflows/ci.yml)。推送 `main`、提交面向 `main` 的 PR、推送 `v*` 标签或手动运行均可触发。其他受信任的工作流也能通过 `workflow_call` 复用。当前只有仓库读取权限，不会创建远端、推送标签或发布 Release。
+[GitHub Actions](../.github/workflows/ci.yml) 只使用 `ubuntu-latest`。推送 `main`、提交面向 `main` 的 PR、推送 `v*` 标签或手动运行均可触发。其他受信任的工作流也能通过 `workflow_call` 复用。当前工作流只有仓库读取权限，候选包保存在本次运行的产物中，不推送标签或发布 Release。
 
 ## 需要通过的检查
 
-| 作业 | 环境 | 通过条件 |
+| 作业 | Node 版本 | 通过条件 |
 | --- | --- | --- |
-| `unit` | macOS、Windows，Node 22.22.3 | 锁文件安装、语法检查、全部 `test/*.test.mjs` 通过。取消、跳过、待办、缺文件都失败 |
-| `candidate` | Linux，Node 22.22.3 | 仅构建一次。校验清单并上传插件和 SHA-256。标签运行先核对版本与 `main` 提交 |
-| `integration` | macOS、Windows，Node 26.15.1 | 在干净检出上验证源码入口，再下载同一个候选包。真实 DSH 分别装入两个入口，完成任务和重启检查，并运行五组原生检查 |
-| `verify` | Linux，独立作业 | 两端实际通过的用例集合、提交、插件指纹、DSH 版本、候选包摘要一致。任一作业失败、跳过、取消或漏交报告都会阻止通过 |
+| `unit` | 22.22.3 | 按锁文件安装、检查语法、完整运行 `test/*.test.mjs`。缺文件、失败、跳过、取消或待办均失败 |
+| `candidate` | 22.22.3 | 构建一次，核对清单并上传插件和 SHA-256。标签运行先核对版本与 `main` 提交 |
+| `integration` | 26.15.1 | 在干净检出上验证源码入口，再下载候选包。真实 DSH 分别验证两个入口的任务、审核和重启，并运行五组原生检查 |
+| `verify` | 22.22.3 | 前三项均成功，两份 Linux 报告齐全，提交、测试用例数与摘要、源码指纹、DSH 版本和包摘要均符合预期 |
 
-单元测试按文件名、行号和名称生成摘要，执行顺序不影响比对。Windows 使用独立临时目录、NTFS 目录联接和访问控制列表，macOS 使用目录链接和 POSIX 权限位。两个系统运行相同的用例集合。`test/scenarios` 是供代理处理的项目样本，包含预设缺陷，不属于插件单测。
+单测报告 `reports/unit-linux.json` 记录文件覆盖情况和实际通过数。按文件名、行号和名称排序后生成用例摘要，执行顺序不影响结果。单测作业另行输出用例数与摘要，汇总时与下载的报告比对。`test/scenarios` 是包含预设缺陷的项目样本，不属于插件单测。
 
 ## 真实 DSH 和模拟模型
 
@@ -20,7 +20,7 @@
 - 模拟服务仅接受本机 Messages 请求。每次测试独立生成请求标记及预期回复，匹配实际模型请求、会话、插件回执和最终内容。单独的标题生成请求不能作为成功证据。
 - 使用插件生成的临时访问令牌，先验证缺少鉴权会被拒绝，再检查宿主契约和工具列表。创建测试绑定并重复提交同一请求，验证任务编号不变、阶段审核、终审、重启恢复和单次派发。
 - 原生检查包括宿主兼容性、模型路由、权限策略、工作区恢复和已安装预构建插件的启动预检。`test/cli-anchor.mjs` 仅为这五个子进程映射模块位置。真实 DSH 进程按自己的安装记录加载插件。
-- 必要时排查 `reports/unit-*.json`、`reports/dsh-*.json` 和工作流日志。只上传测试摘要与候选包。不得上传临时用户目录、凭据文件、会话原文或模型请求。
+- 必要时排查 `reports/unit-linux.json`、`reports/dsh-linux.json` 和工作流日志。只上传测试摘要与候选包。不得上传临时用户目录、凭据文件、会话原文或模型请求。
 
 ## 本机复现
 
@@ -43,16 +43,14 @@ pnpm run test:dsh
 
 首次执行需要能访问 npm 注册表。宿主安装位于临时目录，不修改项目依赖或全局安装。也可以将 `DSH_TEST_RUNTIME` 指向一个包含 `node_modules/@deepseek-ai/dsh` 的可信绝对目录，版本必须与插件清单完全一致。请勿把这个变量设为日常 DSH 用户目录。
 
-## 仓库首页、桌面版与客户端
+## 桌面版与客户端的本地验证
 
-手动在 `main` 上运行 [desktop.yml](../.github/workflows/desktop.yml)。此项只在一次性托管运行器上执行，避免在 PR 上安装另一份代码。安装时仓库首页指向的提交必须与本次检出一致。若 main 已移动，须在新提交上重跑。脚本校验官方 [DSH Windows 安装程序](https://download.deepseek.com/dsh-desk/feeds/win-x64/stable.yml)、[macOS 安装包](https://download.deepseek.com/dsh-desk/feeds/mac-arm64/stable-mac.yml)、[Codex CLI](https://github.com/openai/codex/releases/tag/rust-v0.180.0) 和 [Claude Code](https://downloads.claude.ai/claude-code-releases/2.1.358/manifest.json) 的固定摘要。
+Ubuntu CI 使用真实 DSH 的 `web` 配置。桌面应用与已登录客户端另行验证。历史提交 [`1d79223` 的桌面记录](https://github.com/chengzyzy/dsh-agent-bridge/actions/runs/52260864421)包含 macOS 和 Windows 粘贴仓库地址、安装、启用、重启及两个 CLI 的结果，仅适用于该提交。
 
-- 使用独立的桌面用户目录、DSH 主目录和端口。在添加插件输入框校验真实粘贴事件、地址、Git 来源、启用状态、安装锁定提交和源码指纹。没有项目授权时必须拒绝创建绑定。随后只授权临时项目，重启并运行模拟任务、阶段审核和终审，再重启核对记录及模型请求次数。
-- Codex CLI 通过实际 app-server 连接，Claude Code CLI 使用只指示两个只读工具的本机 Messages 模拟服务。每种鉴权单独建目录，分别创建两个会话。每个会话均需读到当前端口与同一已终审任务。仅上传脱敏摘要，不上传客户端日志和配置。
-- 本地可以用 Node 26.15.1 运行 `pnpm run test:desktop`，正常输入地址以保留系统剪贴板。已安装的 DSH 位置非默认时需设置 `DSH_BRIDGE_EXECUTABLE`。设好 `BRIDGE_TEST_CODEX` 和 `BRIDGE_TEST_CLAUDE` 两个程序的绝对路径后，以 `pnpm run test:clients` 连同这两个 CLI 一起验收。测试使用公开 main，先确认检出与其一致。Windows 客户端使用 DSH 默认安装位置。
+- 在装有受支持 DSH 的设备上使用 Node 26.15.1 运行 `pnpm run test:desktop`。脚本在独立用户目录中向安装框输入地址，保留系统剪贴板。它核对 Git 来源、安装提交、源码指纹、未授权项目拒绝、授权后执行和终审记录恢复。要验证系统粘贴操作，请另按 [README](../README.md#从-dsh-安装) 在桌面应用中粘贴地址。
+- 用 `BRIDGE_TEST_CODEX` 和 `BRIDGE_TEST_CLAUDE` 指定两个客户端程序的绝对路径，运行 `pnpm run test:clients`。该命令在桌面验证的基础上，分别用自动和手动鉴权检查 Codex CLI 与 Claude Code CLI。每种鉴权创建两个独立聊天，核对当前端口和同一项已终审任务。Claude Code 使用本机 Messages 模拟服务。
+- 桌面测试安装公开仓库首页，运行前确认当前检出与线上 `main` 一致。非默认安装位置可用 `DSH_BRIDGE_EXECUTABLE` 指定 DSH 程序。Windows 客户端验收使用 DSH 默认安装位置。
 
 ## 验收边界
 
-基础 CI 的真实宿主测试使用 CLI 和 web profile，桌面验收单独运行。客户端入口需要分别核对。两种 CLI 的通过不能覆盖其他客户端、桌面登录、会话恢复或分叉。Release 附件在线安装、独立恢复工具和历史升级仍需各自验收。旧版 macOS 安装器的故障注入需单独运行 `pnpm run test:upgrade`。
-
-每日新版宿主兼容性、需要登录的客户端测试和标签自动发布将在后续阶段接入。真实账户和 API 凭据仅用于受保护的独立验证环境，外部 PR 使用无密钥的托管运行环境。
+CLI 的结果只覆盖实际运行的客户端。桌面登录、聊天恢复与分叉、Release 附件在线安装、独立恢复工具和历史升级分别留证。旧版 macOS 安装器的故障注入可另行运行 `pnpm run test:upgrade`。真实账户和 API 凭据仅用于受保护的独立环境，外部 PR 使用无密钥的托管运行环境。
