@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { chmod, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, relative, sep } from 'node:path';
@@ -13,25 +14,18 @@ export async function assertPrivatePath(path, expectedMode) {
     assert.equal(entry.mode & 0o777, expectedMode);
     return;
   }
-  const script = `
-    $ErrorActionPreference = 'Stop'
-    $acl = Get-Acl -LiteralPath $env:BRIDGE_TEST_PATH
-    $current = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
-    $ownerRead = $false
-    $unexpected = 0
-    foreach ($rule in $rules) {
-      if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
-      if (([int]$rule.FileSystemRights -band 1) -eq 0) { continue }
-      $who = $rule.IdentityReference.Value
-      if ($who -eq $current) { $ownerRead = $true }
-      elseif ($who -notin @('S-1-5-18', 'S-1-5-32-544')) { $unexpected++ }
-    }
-    [pscustomobject]@{ current = $ownerRead; extra = $unexpected } | ConvertTo-Json -Compress
-  `;
-  // 只接收权限结论。ACL 本身包含用户名和标识，不能进入公开的 CI 日志。
-  const permissions = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
-    { env: { ...process.env, BRIDGE_TEST_PATH: path }, windowsHide: true, encoding: 'utf8', stdio: 'pipe' }).trim());
+  // 与 Windows 作业使用同一套 PowerShell。文件路径作为参数传递，不插入命令文本。
+  const script = fileURLToPath(new URL('./read-test-acl.ps1', import.meta.url));
+  const args = ['-NoProfile', '-NonInteractive', '-File', script, '-TargetPath', path];
+  const options = { windowsHide: true, encoding: 'utf8', timeout: 30000 };
+  let command = spawnSync('pwsh.exe', args, options);
+  if (command.error?.code === 'ENOENT') command = spawnSync('powershell.exe', args, options);
+  if (command.error) throw command.error;
+  const permissions = JSON.parse(command.stdout.trim() || '{}');
+  if (command.status !== 0) {
+    const failure = /^[A-Za-z]+Exception$/.test(permissions.failure) ? permissions.failure : 'LAUNCH';
+    throw new Error('ACL_' + failure + '_' + (Number(permissions.line) || 0));
+  }
   assert.equal(permissions.current, true, 'ACL_CURRENT_USER_READ');
   assert.equal(permissions.extra, 0, 'ACL_UNEXPECTED_READER');
 }

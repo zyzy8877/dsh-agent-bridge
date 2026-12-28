@@ -9,7 +9,7 @@ function failureLocation(error) {
   const code = String(cause?.code ?? cause?.name ?? '');
   const syscall = String(cause?.syscall ?? '');
   const frame = cause?.stack?.match(/(?:^|[\\/])((?:test|src|scripts)[\\/][\w.-]+\.mjs:\d+:\d+)/m)?.[1];
-  const check = cause?.message?.match(/^ACL_(?:CURRENT_USER_READ|UNEXPECTED_READER)/)?.[0];
+  const check = cause?.message?.match(/^ACL_(?:CURRENT_USER_READ|UNEXPECTED_READER|(?:[A-Za-z]+Exception|LAUNCH)_\d+)/)?.[0];
   return [error?.failureType, /^[A-Za-z0-9_]{1,40}$/.test(code) && code,
     /^[a-z]{1,20}$/.test(syscall) && syscall, check, frame].filter(Boolean).join(' ') || '未完整运行';
 }
