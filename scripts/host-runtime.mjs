@@ -20,7 +20,8 @@ export function relaunchInHostRuntime() {
 // DSH 的组合包、desktop profile、用户主目录按顺序生效。后面的配置整块替换，
 // 不能拼接两份授权目录。只读诊断不依赖旧安装器特有的注释标记。
 export function resolveBridgeConfig(home, profileEntries, homeEntries) {
-  const override = findPatchEntry(homeEntries, 'codex-bridge') ?? findPatchEntry(profileEntries, 'codex-bridge');
+  const profile = findPatchEntry(profileEntries, 'codex-bridge');
+  const override = findPatchEntry(homeEntries, 'codex-bridge') ?? profile;
   if (override?.name && override.name !== 'dsh-codex-bridge') throw new Error('插件配置身份不一致');
   const config = override?.config ?? {};
   const port = config.port ?? 21986;
@@ -86,13 +87,18 @@ export async function readPatchEntries(path) {
 
 // 条目可能嵌在 insert 列表或分组的 config 列表里。带 insert 的条目是“往某个分组里插入”，它的 id 指向分组而不是定义。
 export function findPatchEntry(entries, id) {
-  for (const entry of entries) {
-    if (!entry || typeof entry !== 'object') continue;
-    if (entry.id === id && !entry.insert) return entry;
-    const nested = findPatchEntry(entry.insert ?? (Array.isArray(entry.config) ? entry.config : []), id);
-    if (nested) return nested;
+  const matches = [];
+  function collect(rows) {
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      if (row.id === id && !row.insert) matches.push(row);
+      if (Array.isArray(row.insert)) collect(row.insert);
+      if (Array.isArray(row.config)) collect(row.config);
+    }
   }
-  return undefined;
+  collect(entries);
+  if (matches.length > 1) throw new Error('同一补丁中有重复的 ' + id + ' 条目，请先合并配置');
+  return matches[0];
 }
 
 // 检查用户对沙箱策略的覆盖条目。宿主对覆盖条目的 config 是整体替换；额外可写目录只要有一个不合规，

@@ -8,6 +8,32 @@ DeepSeek Harness（DSH）桌面版的插件。它在 Harness 进程里提供一�
 
 本页只写当前行为。各版本的变化与原因见 [CHANGELOG.md](CHANGELOG.md)，远程设备接入见 [docs/remote-access.md](docs/remote-access.md)。
 
+## 从 DSH 安装
+
+当前是开源适配中的候选版本。两种安装来源均已通过本地模拟宿主测试，GitHub 在线安装、macOS 与 Windows 真实桌面端和六个客户端仍待完整验收。
+
+1. 在 DSH 的添加插件界面粘贴仓库首页地址并启用插件。仓库公开后，将下表中的 `<owner>` 替换为实际所有者。两种来源只启用一种。
+2. 默认监听 `127.0.0.1:21986`，不授权任何项目。在 DSH 主目录的 `profiles/desktop/cordis.patch.yml` 中增加或更新下方条目。macOS 默认为 `~/.dsh`，Windows 默认为 `%USERPROFILE%\.dsh`，自定义时以 `DSH_HOME` 为准。
+3. 完整退出并重新打开 DSH，按 [三种客户端的自动与手动鉴权示例](docs/clients.md) 配置 MCP。先调用 `harness_status`，核对安装来源、端口、目录和就绪状态，再调用 `plan_list`。
+
+| 安装入口 | 地址模板 | 实际加载 |
+| --- | --- | --- |
+| 仓库首页 | `https://github.com/<owner>/dsh-codex-bridge` | `main` 上的 JS 源码，可能包含尚未发版的改动。需要 Git 和可用的依赖注册表 |
+| 指定版本 | `https://github.com/<owner>/dsh-codex-bridge/releases/download/<tag>/dsh-codex-bridge.tgz` | 该版本的预构建附件，已打包 MCP SDK 和 Zod。待首个 Release 发布后可用 |
+
+两个入口都不需要用户编译。DSH 按 Git 来源处理仓库首页，不会自动改用 Release 附件。不要选择 GitHub 自动生成的源码压缩包。详见 [DSH 的组合包与配置覆盖规则](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/user/develop/basic/publish.zh.md)。
+
+```yaml
+- id: codex-bridge
+  config:
+    listenHost: 127.0.0.1
+    port: 21986
+    allowedRoots:
+      - "/Users/USERNAME/projects/example"
+```
+
+Windows 请把示例目录换成实际绝对路径，如 `"D:/Projects/example"`。同一层只保留一条 `codex-bridge`。覆盖配置时保留原有存储路径和其他自定义键，后面的配置层会替换整份 `config`。主目录的 `cordis.patch.yml` 优先级高于 desktop profile。请勿把项目根目录改成整个主目录。
+
 ## 版本号
 
 声明支持的宿主范围写在 `package.json` 的 `engines.dsh`，当前是 `>=0.4.0-rc.1 <0.5.0-0`。同一小版本内的后续 Harness 版本直接可用，不需要更新插件；能否派发由启动自检决定，见“宿主升级后”。
@@ -139,7 +165,13 @@ DeepSeek Harness（DSH）桌面版的插件。它在 Harness 进程里提供一�
 
 ## 安装、升级与回退
 
-升级（仓库根目录，普通 `node`）：
+通过 DSH 添加的插件请在 DSH 中更新或移除。切换来源前先核对当前版本和数据兼容性，避免重复启用。仓库地址跟随 `main`，需要固定版本时使用指定标签的附件。升级前请妥善备份本地状态，独立备份恢复工具和新存储自动迁移仍在计划中。
+
+### 旧版 macOS 手动安装器
+
+以下命令仅用于旧安装器管理的环境或开发者回归，依赖桌面应用内的运行时。已有 DSH 直装记录时不要叠加旧安装器。
+
+从仓库根目录运行升级命令。
 
 ```sh
 node scripts/upgrade.mjs
@@ -152,14 +184,14 @@ node scripts/upgrade.mjs
 5. 重新打开 Harness（原本没在运行则不打开，需手动 `open -a "DeepSeek Harness"`），等桥接以新构建就绪，再运行安装核验与诊断。
 
 - 升级只更新插件包和必要的安装引用；`cordis.patch.yml`、Codex 配置、白名单、绑定和计划保持原样，安装前后逐字节核对。
-- 安装器自身的故障注入回归不在安装时跑。改过 `scripts/` 下的安装、备份或恢复代码后，安装前先运行 `pnpm run test:upgrade`（`adopt-host-version.mjs` 和 `pnpm test` 都包含它）；`upgrade.mjs` 不会替你检查。
+- 安装器自身的故障注入回归不在安装时跑。改过 `scripts/` 下的安装、备份或恢复代码后，安装前先运行 `pnpm run test:upgrade`（`adopt-host-version.mjs` 包含这项检查）；`upgrade.mjs` 不会替你检查。
 - 安装前和写回时复核插件登记、补丁和锁文件。即使包管理器正常退出，发现其他插件被改动也会停止并保留现场。
 - 备份与恢复遵循 `stateDatabasePath`、`bindingRegistryPath` 和 `workspaceRegistrationPath`，库文件与 WAL、SHM 一起处理。完整恢复时发现快照路径与当前配置不同会先停止。
 - 快照位于 `~/Documents/backup/dsh-codex-bridge/<时间戳>/`。首次绑定回归通过后才报告安装完成并轮换，保留最近 3 份完整快照。未完成或指纹不符的目录单独保留，退版前的备份不参与轮换。
 - 首次安装（配置里还没有 `allowedRoots`）在 Harness 退出后手工执行：
 
 ```sh
-ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install.mjs /absolute/path/dsh-codex-bridge-<版本>.tgz /authorized/workspace/root
+ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install.mjs /absolute/path/dist/dsh-codex-bridge.tgz /authorized/workspace/root
 ```
 
 - 打开 Harness 后用同样的方式运行 `scripts/verify-install.mjs`，只读核验运行版本、构建指纹、已安装文件和鉴权 MCP。
@@ -195,7 +227,7 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 
 ## 远程访问
 
-默认监听 `0.0.0.0:21986`，所有请求（含 `/health`）都要 `Authorization: Bearer <key>`。本机令牌只对回环来源有效；远程 key 用 `node scripts/access-key.mjs add|list|remove <名称>` 管理，修改后无需重启。`listenHost: 127.0.0.1` 即只听本机。非回环来源最多占 64 个连接，余下的留给本机。防爆破、远程 Codex 的配置和提示词、已知风险见 [docs/remote-access.md](docs/remote-access.md)。
+新安装默认监听 `127.0.0.1:21986`，所有请求（含 `/health`）都要 `Authorization: Bearer <key>`。本机令牌只对回环来源有效；远程 key 用 `node scripts/access-key.mjs add|list|remove <名称>` 管理，修改后无需重启。旧安装若依赖默认的全网卡监听，请在升级前显式选择可信接口。非回环来源最多占 64 个连接，余下的留给本机。防爆破、远程 Codex 的配置和提示词、已知风险见 [docs/remote-access.md](docs/remote-access.md)。
 
 ## 诊断
 
@@ -212,7 +244,7 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 | 会话绑定 | `~/.dsh/storages/codex_bridge_bindings.json` |
 | 工作区路径历史 | `~/.dsh/storages/codex_bridge_workspaces.json` |
 | 远程 key | `~/.dsh/storages/codex_bridge_access.json` |
-| 插件配置（`allowedRoots`、`port`、`listenHost` 等） | `~/.dsh/profiles/desktop/cordis.patch.yml` 的 `# BEGIN CODEX HARNESS BRIDGE` 块 |
+| 插件配置（`allowedRoots`、`port`、`listenHost` 等） | `~/.dsh/profiles/desktop/cordis.patch.yml` 中的 `id: codex-bridge` 条目 |
 
 `allowedRoots` 里已删除或未挂载的目录不授权任何目录，其余根目录照常生效；`doctor.mjs` 的“桥接配置”一项会把失效的目录列出来。
 
@@ -245,7 +277,13 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 
 ## 测试
 
-- `pnpm test` 运行全部单元测试，之后构建并跑首次绑定隔离回归、安装故障注入和模拟安装成功路径。
+开发环境使用 Node 22.22.3 和 pnpm 12.15.0。先执行 `pnpm install --frozen-lockfile`。以下命令相互独立。
+
+- `pnpm test` 只运行单元测试，不构建插件，不启动 DSH。
+- `pnpm run package:release` 在临时目录生成独立清单，输出 `dist/dsh-codex-bridge.tgz` 和 `dist/SHA256SUMS`。根目录的 `pnpm pack` 打包源码入口。
+- `pnpm run test:smoke source` 从当前本地 Git 提交安装，工作树中的运行源码应与 HEAD 一致。用 `pnpm run test:smoke release` 检查预构建包，两者都在临时目录中使用模拟的 DSH 模块和独立凭据。
+- `pnpm run test:upgrade` 另行构建并运行首次绑定回归、安装故障注入和模拟安装成功路径。需要真实 macOS 宿主环境。
+- [GitHub Actions](.github/workflows/ci.yml) 对 `main`、合并请求和版本标签检查安装路径。版本标签需匹配包版本和 `main` 的同一提交。当前工作流只生成候选产物，Windows 复测与 macOS 相同的文件。正式自动发布要等两端独立工具和完整验收就绪后再接入。
 - `pnpm run check`：语法检查。
 - 原生测试需要 Harness 自带的运行时，先 `pnpm run build`：
 

@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
+import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import manifest from '../package.json' with { type: 'json' };
@@ -33,7 +34,7 @@ async function provideHostModules(root) {
   }
 }
 
-async function boot(plugin, expected) {
+async function boot({ plugin, expected, distribution, serveClient }) {
   let credential, port, shutdown;
   const ctx = {
     credentials: {
@@ -44,6 +45,7 @@ async function boot(plugin, expected) {
       info(line) { port = Number(/listening on 127\.0\.0\.1:(\d+)/.exec(line)?.[1]); },
       warn: console.warn, error: console.error,
     },
+    get() { return undefined; },
     on() { return () => {}; },
     effect(setup) { shutdown = setup(); },
     // 不接入真实会话服务，核对宿主尚未挂接时可用的只读接口。
@@ -75,6 +77,22 @@ async function boot(plugin, expected) {
     assert(list.tools.some(tool => tool.name === 'plan_submit'));
     const plans = await call(3, 'tools/call', { name: 'plan_list', arguments: {} });
     assert(!plans.isError);
+    const status = await call(4, 'tools/call', { name: 'harness_status', arguments: {} });
+    assert(!status.isError);
+    const bridge = JSON.parse(status.content.find(item => item.type === 'text').text);
+    assert.equal(bridge.distribution, distribution);
+    assert.equal(bridge.buildFingerprint, expected);
+    assert.equal(bridge.compatible, false, '替身没有挂接会话服务，不得误报真实宿主已就绪');
+
+    // 使用包内实际适配脚本和本次启动生成的临时凭据，不读取用户的 DSH 目录。
+    const replies = [];
+    const client = { port, readToken: () => credential.payload.token, output: { write: line => replies.push(JSON.parse(line)) } };
+    await serveClient({ ...client, mode: 'headers', serverUrl: base + '/mcp' });
+    assert(replies.pop().Authorization === headers.authorization);
+    const requestLine = JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'plan_list', arguments: {} } });
+    await serveClient({ ...client, mode: 'stdio', input: Readable.from([requestLine + '\n']) });
+    assert.equal(replies.length, 1);
+    assert.deepEqual(replies[0].result, plans);
   } finally {
     await shutdown?.();
   }
@@ -123,11 +141,17 @@ async function checkDistribution(distribution) {
     const build = await pluginBuild(installed);
     assert.equal(build.distribution, distribution);
     assert.equal(build.sourceFingerprint, expected, '测试前先确认源码已提交，安装包由该版本生成');
+    for (const file of ['mcp-client.cmd', 'mcp-client.sh', 'mcp-client.mjs']) {
+      assert(existsSync(join(installed, 'scripts', file)), '缺少客户端入口 ' + file);
+    }
+    const { serveClient } = await import(pathToFileURL(join(installed, 'scripts/mcp-client.mjs')));
+    assert.equal(typeof serveClient, 'function');
     await provideHostModules(root);
     const plugin = await import(pathToFileURL(join(installed, entry)));
     assert.equal(plugin.name, 'codex-bridge');
-    await boot(plugin, expected);
-    await boot(plugin, expected);
+    const fixture = { plugin, expected, distribution, serveClient };
+    await boot(fixture);
+    await boot(fixture);
     console.log(JSON.stringify({ distribution, entry, sourceFingerprint: expected, simulatedHost: true, restarts: 1 }));
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -30,7 +30,11 @@
     "scripts/host-runtime.mjs",
     "scripts/host-location.mjs",
     "scripts/plugin-build.mjs",
+    "scripts/mcp-client.mjs",
+    "scripts/mcp-client.sh",
+    "scripts/mcp-client.cmd",
     "docs/remote-access.md",
+    "docs/clients.md",
     "CHANGELOG.md"
   ],
   "dsh": {

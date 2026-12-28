@@ -3,17 +3,30 @@
 // 本模块只拼路径，不访问文件，普通 Node 也能加载；真正读取应用包内的文件须在宿主运行时里进行（见 host-runtime.mjs）。
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, posix, win32 } from 'node:path';
 
-export const appBundle = '/Applications/DeepSeek Harness.app';
-// 应用自带的运行时：带上 hostRuntimeEnv 启动时就是一个能读应用包（asar）的 Node。
-export const appExecutable = join(appBundle, 'Contents/MacOS/DeepSeek Harness');
+// 从当前桌面运行时推导资源目录，允许用户把应用装到含中文和空格的非默认位置。
+export function desktopLayout(platform, executable) {
+  const paths = platform === 'win32' ? win32 : posix;
+  if (!paths.isAbsolute(executable)) throw new Error('桌面应用可执行文件必须是绝对路径');
+  const binaryDir = paths.dirname(executable);
+  const appBundle = platform === 'win32' ? binaryDir : paths.dirname(paths.dirname(binaryDir));
+  const resources = platform === 'win32'
+    ? paths.join(appBundle, 'resources') : paths.join(appBundle, 'Contents', 'Resources');
+  return { appBundle, resources };
+}
+
+const defaultExecutable = process.platform === 'win32'
+  ? join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData/Local'), 'Programs/DeepSeek Harness/DeepSeek Harness.exe')
+  : '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness';
+export const appExecutable = process.versions.electron ? process.execPath : defaultExecutable;
+export const { appBundle, resources } = desktopLayout(process.platform, appExecutable);
 export const hostRuntimeEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
-// 内置的 dsh 命令行，安装与卸载插件经它完成。
-export const cliExecutable = join(appBundle, 'Contents/Resources/runtime/cli/bin/dsh');
+// 原有安装器仍只面向 macOS。直接安装和客户端接入都不调用内置 CLI。
+export const cliExecutable = join(resources, 'runtime/cli/bin/dsh');
 
 // 解析宿主模块的锚点：宿主各包（@deepseek-ai/*）以及宿主自己依赖的 yaml 都从这里解析。
-export const hostAnchor = join(appBundle, 'Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/package.json');
+export const hostAnchor = join(resources, 'app.asar/dsh/node_modules/@deepseek-ai/dsh/package.json');
 export const hostRequire = () => createRequire(hostAnchor);
 // 宿主自己依赖的 YAML 解析器：解析补丁文件时与宿主用同一个。它是宿主的传递依赖，不是接口。
 export const hostYaml = () => hostRequire()('yaml');

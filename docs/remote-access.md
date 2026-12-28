@@ -1,6 +1,6 @@
 # 远程访问与 API key
 
-桥接默认监听所有网卡 `0.0.0.0:21986`，所有请求（包括 `/health`）都必须带 `Authorization: Bearer <key>`。不校验 Host 与 Origin 头，访问控制完全由 key 承担。配置项 `listenHost` 设为 `127.0.0.1` 即恢复只听本机。
+桥接默认只监听本机 `127.0.0.1:21986`，所有请求（包括 `/health`）都必须带 `Authorization: Bearer <key>`。不校验 Host 与 Origin 头，访问控制完全由 key 承担。需要直连时显式设置 `listenHost` 并重启 DSH。建议优先使用下文的 SSH 隧道并保留本机监听。依赖旧默认监听地址的用户应在升级前检查此项。
 
 | 信息 | 位置 |
 |---|---|

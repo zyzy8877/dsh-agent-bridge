@@ -8,6 +8,17 @@ import { resolveBridgeConfig } from '../scripts/host-runtime.mjs';
 import { backupProfile, restoreProfile } from '../scripts/profile-backup.mjs';
 import { pluginBuild, verifyInstalledBuild } from '../scripts/plugin-build.mjs';
 import manifest from '../package.json' with { type: 'json' };
+import { checkReleaseTag } from '../scripts/check-release-tag.mjs';
+
+test('发布检查拦截无效标签、错版本和落后于 main 的提交', () => {
+  const candidate = { tag: 'v' + manifest.version, version: manifest.version, commit: 'abc', main: 'abc' };
+  checkReleaseTag(candidate);
+  checkReleaseTag({ ...candidate, tag: 'v1.0.0', version: '1.0.0' });
+  for (const tag of ['main', 'v', 'v' + manifest.version + '-other', 'preview', manifest.version]) {
+    assert.throws(() => checkReleaseTag({ ...candidate, tag }), /标签/);
+  }
+  assert.throws(() => checkReleaseTag({ ...candidate, main: 'def' }), /main/);
+});
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'bridge-package-'));
