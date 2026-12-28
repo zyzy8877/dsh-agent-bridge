@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, stat, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { addAccessKey, removeAccessKey, listAccessKeys, watchAccessKeys } from '../src/access-keys.mjs';
@@ -46,7 +47,7 @@ test('插件侧在文件变化后重读；文件缺失视为无密钥，损坏�
 
 test('命令行 add 打印客户端配置，list 不泄露密钥', async t => {
   const path = await keyFile(t);
-  const script = new URL('../scripts/access-key.mjs', import.meta.url).pathname;
+  const script = fileURLToPath(new URL('../scripts/access-key.mjs', import.meta.url));
   const added = await run(process.execPath, [script, 'add', 'laptop', '--file', path, '--port', '21986']);
   const token = JSON.parse(await readFile(path, 'utf8')).keys[0].token;
   assert.match(added.stdout, new RegExp('Authorization = "Bearer ' + token + '"'));
