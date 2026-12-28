@@ -43,8 +43,16 @@ pnpm run test:dsh
 
 首次执行需要能访问 npm 注册表。宿主安装位于临时目录，不修改项目依赖或全局安装。也可以将 `DSH_TEST_RUNTIME` 指向一个包含 `node_modules/@deepseek-ai/dsh` 的可信绝对目录，版本必须与插件清单完全一致。请勿把这个变量设为日常 DSH 用户目录。
 
+## 仓库首页、桌面版与客户端
+
+手动在 `main` 上运行 [desktop.yml](../.github/workflows/desktop.yml)。此项只在一次性托管运行器上执行，避免在 PR 上安装另一份代码。安装时仓库首页指向的提交必须与本次检出一致。若 main 已移动，须在新提交上重跑。脚本校验官方 [DSH Windows 安装程序](https://download.deepseek.com/dsh-desk/feeds/win-x64/stable.yml)、[macOS 安装包](https://download.deepseek.com/dsh-desk/feeds/mac-arm64/stable-mac.yml)、[Codex CLI](https://github.com/openai/codex/releases/tag/rust-v0.180.0) 和 [Claude Code](https://downloads.claude.ai/claude-code-releases/2.1.358/manifest.json) 的固定摘要。
+
+- 使用独立的桌面用户目录、DSH 主目录和端口。在添加插件输入框校验真实粘贴事件、地址、Git 来源、启用状态、安装锁定提交和源码指纹。没有项目授权时必须拒绝创建绑定。随后只授权临时项目，重启并运行模拟任务、阶段审核和终审，再重启核对记录及模型请求次数。
+- Codex CLI 通过实际 app-server 连接，Claude Code CLI 使用只指示两个只读工具的本机 Messages 模拟服务。每种鉴权单独建目录，分别创建两个会话。每个会话均需读到当前端口与同一已终审任务。仅上传脱敏摘要，不上传客户端日志和配置。
+- 本地可以用 Node 26.15.1 运行 `pnpm run test:desktop`，正常输入地址以保留系统剪贴板。已安装的 DSH 位置非默认时需设置 `DSH_BRIDGE_EXECUTABLE`。设好 `BRIDGE_TEST_CODEX` 和 `BRIDGE_TEST_CLAUDE` 两个程序的绝对路径后，以 `pnpm run test:clients` 连同这两个 CLI 一起验收。测试使用公开 main，先确认检出与其一致。Windows 客户端使用 DSH 默认安装位置。
+
 ## 验收边界
 
-真实宿主测试覆盖 DSH CLI、宿主及插件的执行链。它不操作桌面安装界面，不登录真实客户端，也不调用付费模型。公开仓库首页及 Release 附件在线安装、24 组真实客户端组合、独立恢复工具和历史升级仍需各自验收。旧版 macOS 安装器的故障注入需单独运行 `pnpm run test:upgrade`。
+基础 CI 的真实宿主测试使用 CLI 和 web profile，桌面验收单独运行。客户端入口需要分别核对。两种 CLI 的通过不能覆盖其他客户端、桌面登录、会话恢复或分叉。Release 附件在线安装、独立恢复工具和历史升级仍需各自验收。旧版 macOS 安装器的故障注入需单独运行 `pnpm run test:upgrade`。
 
 每日新版宿主兼容性、需要登录的客户端测试和标签自动发布将在后续阶段接入。真实账户和 API 凭据仅用于受保护的独立验证环境，外部 PR 使用无密钥的托管运行环境。

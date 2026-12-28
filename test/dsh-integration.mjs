@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
+import { isolatedEnvironment, reservePort, stop } from './dsh-environment.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -44,39 +44,6 @@ async function prepareHost() {
   const binary = join(dirname(path), host.bin.dsh);
   const credentials = createRequire(binary)('@deepseek-ai/dsh-credentials-local');
   return { binary, credentials };
-}
-
-async function reservePort() {
-  const listener = createServer();
-  listener.listen(0, '127.0.0.1');
-  await once(listener, 'listening');
-  const port = listener.address().port;
-  const closed = once(listener, 'close');
-  listener.close();
-  await closed;
-  return port;
-}
-
-function isolatedEnvironment(directory, home, model) {
-  // 不继承开发者的 API key、登录状态、Git 凭据、客户端配置或 NODE_OPTIONS。
-  const env = {};
-  for (const name of ['PATH', 'SystemRoot', 'ComSpec', 'PATHEXT', 'WINDIR', 'LANG', 'LC_ALL', 'ProgramFiles', 'ProgramFiles(x86)', 'SystemDrive']) {
-    if (process.env[name]) env[name] = process.env[name];
-  }
-  return {
-    ...env, HOME: directory, USERPROFILE: directory, APPDATA: join(directory, 'roaming'), LOCALAPPDATA: join(directory, 'local'),
-    TMP: directory, TEMP: directory, TMPDIR: directory, DSH_HOME: home, CI: '1', DSH_TELEMETRY_DISABLED: '1',
-    DEEPSEEK_BASE_URL: model.url, DEEPSEEK_API_KEY: model.key,
-  };
-}
-
-async function stop(child, closed) {
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-  let forced = false;
-  const timeout = setTimeout(() => { forced = true; child.kill('SIGKILL'); }, 8000);
-  try { await closed; }
-  finally { clearTimeout(timeout); }
-  assert(!forced, '宿主未能按时关闭');
 }
 
 // 这五个入口最初从 macOS 的 Electron 目录查找宿主。仅为这些独立进程重定向模块位置。
@@ -141,7 +108,10 @@ async function checkDistribution({ binary, credentials }, distribution) {
       const closed = once(child, 'close');
       try {
         await once(child, 'spawn');
-        const call = await connectBridge({ home, port, credentials, child, version, distribution, fingerprint });
+        const file = join(home, '.credentials.yaml');
+        const readToken = async () => credentials.parseCredentialsDocument(await readFile(file, 'utf8'), file)
+          .records.get('codex-bridge/mcp-access')?.payload?.token;
+        const call = await connectBridge({ readToken, port, child, version, distribution, fingerprint });
         if (!saved) {
           phase = '模型请求与终审';
           saved = await runTask(call, cwd, model);

@@ -51,6 +51,8 @@
     "test:binding": "pnpm run build && node scripts/binding-regression.mjs",
     "test:smoke": "node test/package-smoke.mjs",
     "test:dsh": "node test/dsh-integration.mjs",
+    "test:desktop": "node test/dsh-desktop.mjs",
+    "test:clients": "node test/dsh-desktop.mjs clients",
     "test:ci": "node --test --test-reporter=./scripts/ci-reporter.mjs \"test/*.test.mjs\"",
     "check": "node scripts/check.mjs"
   },

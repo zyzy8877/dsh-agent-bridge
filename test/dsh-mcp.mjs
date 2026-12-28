@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 
 // 凭据解析、请求错误和模型正文都可能包含不适合 CI 日志的内容。
-export async function connectBridge({ home, port, credentials, child, version, distribution, fingerprint }) {
+export async function connectBridge({ readToken, port, child, version, distribution, fingerprint }) {
   const base = 'http://127.0.0.1:' + port;
   const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
   async function rpc(method, params) {
@@ -26,13 +25,12 @@ export async function connectBridge({ home, port, credentials, child, version, d
   }
 
   const deadline = Date.now() + 60000;
-  const file = join(home, '.credentials.yaml');
   let ready;
   while (Date.now() < deadline) {
     if (child.exitCode !== null || child.signalCode !== null) throw new Error('DSH 在就绪前退出 ' + (child.exitCode ?? child.signalCode));
     await sleep(250);
     try {
-      const token = credentials.parseCredentialsDocument(await readFile(file, 'utf8'), file).records.get('codex-bridge/mcp-access')?.payload?.token;
+      const token = await readToken();
       if (!token) continue;
       const health = await fetch(base + '/health', { redirect: 'error', signal: AbortSignal.timeout(2000) });
       assert.equal(health.status, 401, '未授权健康查询须被拒绝');

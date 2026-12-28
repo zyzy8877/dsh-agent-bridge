@@ -4,9 +4,20 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
-import { desktopLayout } from '../scripts/host-location.mjs';
+import { clientHome, desktopLayout } from '../scripts/host-location.mjs';
 import { resolveBridgeConfig } from '../scripts/host-runtime.mjs';
 import { serveClient } from '../scripts/mcp-client.mjs';
+
+test('客户端过滤环境变量时仅从 desktop 安装布局推导主目录，显式配置优先', () => {
+  const installed = '/tmp/测试 路径/profiles/desktop/node_modules/dsh-codex-bridge/scripts/mcp-client.mjs';
+  assert.equal(clientHome('darwin', installed), '/tmp/测试 路径');
+  assert.equal(clientHome('win32', 'D:\\测试 目录\\profiles\\desktop\\node_modules\\dsh-codex-bridge\\scripts\\mcp-client.mjs'), 'D:\\测试 目录');
+  assert.equal(clientHome('darwin', installed, '/tmp/other'), '/tmp/other');
+  assert.throws(() => clientHome('win32', installed, 'relative'), /绝对路径/);
+  for (const path of [installed.replace('/desktop/', '/web/'), installed.replace('dsh-codex-bridge', 'other'), '/tmp/scripts/mcp-client.mjs']) {
+    assert.equal(clientHome('darwin', path), undefined);
+  }
+});
 
 function client(options) {
   const lines = [];

@@ -1,6 +1,6 @@
 import { request } from 'node:http';
 import { realpathSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { clientHome } from './host-location.mjs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { readBridgeConfig, readLocalToken, relaunchInHostRuntime } from './host-runtime.mjs';
@@ -90,11 +90,11 @@ export async function serveClient({ mode, port, serverUrl, input, output, readTo
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (process.env.DSH_HOME && !isAbsolute(process.env.DSH_HOME)) throw new Error('DSH_HOME 必须是绝对路径');
     relaunchInHostRuntime();
-    const { port } = await readBridgeConfig();
+    const home = clientHome(process.platform, fileURLToPath(import.meta.url), process.env.DSH_HOME);
+    const { port } = await readBridgeConfig(home);
     await serveClient({
-      mode: process.argv[2], port, readToken: readLocalToken, input: process.stdin, output: process.stdout,
+      mode: process.argv[2], port, readToken: () => readLocalToken(home), input: process.stdin, output: process.stdout,
       serverUrl: process.env.CLAUDE_CODE_MCP_SERVER_URL,
     });
   } catch {

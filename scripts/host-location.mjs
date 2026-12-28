@@ -16,6 +16,19 @@ export function desktopLayout(platform, executable) {
   return { appBundle, resources };
 }
 
+// Codex 启动请求头脚本时会过滤 DSH_HOME。只有官方 desktop 安装目录能确定凭据归属。
+export function clientHome(platform, script, configured) {
+  const paths = platform === 'win32' ? win32 : posix;
+  if (configured) {
+    if (!paths.isAbsolute(configured)) throw new Error('DSH_HOME 必须是绝对路径');
+    return configured;
+  }
+  const suffix = paths.join('profiles', 'desktop', 'node_modules', 'dsh-codex-bridge', 'scripts', 'mcp-client.mjs');
+  if (paths.isAbsolute(script) && script.endsWith(paths.sep + suffix)) {
+    return paths.resolve(script.slice(0, -suffix.length));
+  }
+}
+
 const defaultExecutable = process.platform === 'win32'
   ? join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData/Local'), 'Programs/DeepSeek Harness/DeepSeek Harness.exe')
   : '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness';

@@ -6,7 +6,7 @@
 
 1. 按 [安装说明](../README.md#从-dsh-安装) 安装并授权项目，完整退出并重新打开 DSH。
 2. 只修改你使用的客户端，在用户级配置中合并以下条目。保留其他服务器与无关字段。每个入口只选择一种鉴权方式。
-3. 将示例中的 `USERNAME` 替换为系统用户名。自定义 `DSH_HOME` 时，脚本路径应指向该目录的 `profiles/desktop/node_modules/dsh-codex-bridge/scripts`，客户端也需获得同一绝对路径的环境变量。修改过端口时同步替换 URL。
+3. 将示例中的 `USERNAME` 替换为系统用户名。自定义 `DSH_HOME` 时，脚本路径应指向该目录的 `profiles/desktop/node_modules/dsh-codex-bridge/scripts`，默认从已安装的脚本路径定位该主目录。部分客户端会过滤环境变量，不要依赖从终端继承 `DSH_HOME`。若显式设置了它，必须使用同一绝对路径。修改过端口时同步替换 URL。
 
 自动模式用已安装插件内的脚本读取本机凭据，依赖桌面应用自带的运行时。脚本默认使用 macOS 的 `/Applications/DeepSeek Harness.app`，Windows 首先按 `%LOCALAPPDATA%\Programs\DeepSeek Harness\DeepSeek Harness.exe` 定位。位置不同时，在客户端环境里将 `DSH_BRIDGE_EXECUTABLE` 指向实际的可信可执行文件。Windows 默认位置与命令行引号仍待实机核对。
 

@@ -12,9 +12,9 @@ DeepSeek Harness（DSH）桌面版的插件。它在 Harness 进程里提供一�
 
 ## 从 DSH 安装
 
-当前是开源适配中的候选版本。两种本地安装来源已在 macOS 的真实 DSH 中用模拟模型验证。GitHub 在线安装、Windows、桌面应用界面和六个真实客户端仍待完整验收。
+当前是开源适配中的候选版本。macOS 和 Windows 已在真实 DSH 的 web profile 验证 Git 源码和预构建包。macOS 已在 DSH 桌面窗口验证仓库首页安装。桌面版、各客户端与登录环境的验收范围见[测试说明](docs/ci.md)。
 
-1. 在 DSH 的添加插件界面粘贴 `https://github.com/chengzyzy/dsh-agent-bridge` 并启用插件。无需自行编译。选择一种安装来源即可。
+1. 打开 DSH 的「插件 → 添加插件」，粘贴 `https://github.com/chengzyzy/dsh-agent-bridge`，点击「安装」。来源应显示 Git 仓库。安装完成后点击「立即启用」，确认已安装列表中的 `dsh-codex-bridge` 显示运行中。无需自行编译。选择一种安装来源即可。
 2. 默认监听 `127.0.0.1:21986`，不授权任何项目。在 DSH 主目录的 `profiles/desktop/cordis.patch.yml` 中增加或更新下方条目。macOS 默认为 `~/.dsh`，Windows 默认为 `%USERPROFILE%\.dsh`，自定义时以 `DSH_HOME` 为准。
 3. 完整退出并重新打开 DSH，按 [三种客户端的自动与手动鉴权示例](docs/clients.md) 配置 MCP。先调用 `harness_status`，核对安装来源、端口、目录和就绪状态，再调用 `plan_list`。
 
