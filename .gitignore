@@ -1,0 +1,16 @@
+/node_modules
+*.tgz
+
+# Local and generated artifacts
+dist/
+.env
+.env.*
+.DS_Store
+*.zip
+*.log
+*.jsonl
+*.jsonl.gz
+*.json.gz
+.dsh/
+.codex/
+work/

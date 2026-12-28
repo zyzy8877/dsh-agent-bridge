@@ -1,0 +1,6 @@
+- insert:
+    - id: codex-bridge
+      name: dsh-codex-bridge
+      config:
+        port: 21986
+        allowedRoots: []

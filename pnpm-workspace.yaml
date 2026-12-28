@@ -1,0 +1,6 @@
+packages:
+  - .
+autoInstallPeers: false
+strictPeerDependencies: false
+allowBuilds:
+  esbuild: true
