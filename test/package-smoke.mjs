@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { npmPackage } from '../src/bridge-config.mjs';
 import manifest from '../package.json' with { type: 'json' };
 import { sourceFingerprint } from '../src/package-fingerprint.mjs';
 
@@ -106,22 +107,24 @@ async function checkDistribution(distribution) {
       const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
       reference = 'git+' + pathToFileURL(process.cwd()).href + '#' + commit;
     } else {
-      const file = 'dsh-codex-bridge.tgz';
+      const file = 'dsh-agent-bridge.tgz';
       await copyFile(join('dist', file), join(root, file));
       const checksum = createHash('sha256').update(await readFile(join(root, file))).digest('hex');
       assert.equal((await readFile('dist/SHA256SUMS', 'utf8')).trim(), checksum + '  ' + file);
       reference = 'file:./' + file;
     }
-    const consumer = { name: 'bridge-consumer', private: true, dependencies: { [manifest.name]: reference } };
+    const name = distribution === 'source' ? manifest.name : npmPackage;
+    const consumer = { name: 'bridge-consumer', private: true, dependencies: { [name]: reference } };
     await writeFile(join(root, 'package.json'), JSON.stringify(consumer));
     await writeFile(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - .\nautoInstallPeers: false\n');
     const install = distribution === 'release'
       ? 'pnpm install --prod --ignore-scripts --offline'
       : 'pnpm install --prod --ignore-scripts';
     execSync(install, { cwd: root, stdio: 'inherit', timeout: 120000 });
-    const installed = await realpath(join(root, 'node_modules', manifest.name));
+    const installed = await realpath(join(root, 'node_modules', name));
     const installedManifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
     const entry = distribution === 'source' ? 'src/index.mjs' : 'dist/index.js';
+    assert.equal(installedManifest.name, name);
     assert.equal(installedManifest.main, entry);
     assert.equal(installedManifest.exports['.'], './' + entry);
     assert.equal(installedManifest.version, manifest.version);

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { gitPackage, npmPackage } from '../src/bridge-config.mjs';
 import { bridgeStoragePaths } from '../src/storage-paths.mjs';
 import { dshHome, profileDirectory, workspaceStoragePath } from './host-location.mjs';
 import { bridgePatchConfig } from './profile-patch.mjs';
@@ -24,12 +25,11 @@ export async function readProfileLocations() {
   const originalPatch = await readOptionalFile(join(profile, 'cordis.patch.yml'));
   const managedConfig = bridgePatchConfig(originalPatch?.toString('utf8') ?? '');
   // DSH 原生安装由宿主管理。旧安装器不应另写一份同名配置，也不能按默认路径恢复它的自定义数据。
-  if (!managedConfig) {
-    const registration = await readOptionalFile(join(profile, 'package.json'));
-    const manifest = registration && JSON.parse(registration);
-    if (manifest?.dependencies?.['dsh-codex-bridge'] || manifest?.dsh?.profile?.bundles?.includes('dsh-codex-bridge')) {
-      throw new Error('检测到 DSH 直接管理的安装，请通过 DSH 更新或移除插件');
-    }
+  const registration = await readOptionalFile(join(profile, 'package.json'));
+  const manifest = registration && JSON.parse(registration);
+  const registered = pkg => manifest?.dependencies?.[pkg] || manifest?.dsh?.profile?.bundles?.includes(pkg);
+  if (registered(npmPackage) || (!managedConfig && registered(gitPackage))) {
+    throw new Error('检测到 DSH 直接管理的安装，请通过 DSH 更新或移除插件');
   }
   const storage = bridgeStoragePaths(dshHome, managedConfig);
   const codexHome = process.env.CODEX_HOME ? resolve(process.env.CODEX_HOME) : join(homedir(), '.codex');

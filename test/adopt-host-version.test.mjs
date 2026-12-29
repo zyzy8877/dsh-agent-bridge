@@ -30,15 +30,15 @@ const upgraded = { ...current, '@deepseek-ai/dsh-credentials': '0.2.2-rc.4', '@d
 test('替换为宿主实际版本：旧版本移出清单，只改变化项，保留其余内容与格式', () => {
   const { text, changes } = pinHostVersions(manifest, upgraded);
   assert.deepEqual(JSON.parse(text).peerDependencies, upgraded);
-  assert.deepEqual(changes.map(change => change.name), ['@deepseek-ai/cordis', '@deepseek-ai/dsh-credentials', '@deepseek-ai/dsh', '插件版本号', '宿主准入范围']);
+  assert.deepEqual(changes.map(change => change.name), ['@deepseek-ai/cordis', '@deepseek-ai/dsh-credentials', '@deepseek-ai/dsh', '宿主准入范围']);
   assert.deepEqual(JSON.parse(text).peerDependenciesMeta, JSON.parse(manifest).peerDependenciesMeta);
   assert.equal(text.split('\n').length, manifest.split('\n').length);
 });
 
-test('插件版本号跟随宿主：宿主换版本时改成宿主版本并丢掉旧后缀，宿主未换时保留人工追加的后缀', () => {
+test('适配宿主时保留插件独立版本', () => {
   const adopted = pinHostVersions(manifest, upgraded);
-  assert.equal(JSON.parse(adopted.text).version, '0.2.2-rc.4');
-  assert.deepEqual(adopted.changes.find(change => change.name === '插件版本号'), { name: '插件版本号', from: '0.2.2-rc.3-2', to: '0.2.2-rc.4' });
+  assert.equal(JSON.parse(adopted.text).version, JSON.parse(manifest).version);
+  assert(!adopted.changes.some(change => change.name === '插件版本号'));
   const otherPackageOnly = pinHostVersions(manifest, { ...current, '@deepseek-ai/cordis': '4.2.0' });
   assert.equal(JSON.parse(otherPackageOnly.text).version, '0.2.2-rc.3-2');
   assert.deepEqual(otherPackageOnly.changes.map(change => change.name), ['@deepseek-ai/cordis']);
@@ -74,6 +74,6 @@ test('任一步验证失败时还原清单原文，全部通过时保留替换',
   assert.deepEqual(seen, ['build', 'native']);
   assert.equal(await readFile(path, 'utf8'), manifest);
   const kept = await adoptHostVersion({ manifestPath: path, installedVersions: upgraded, steps: ['build'], runStep: async () => {} });
-  assert.equal(kept.changes.length, 5);
+  assert.equal(kept.changes.length, 4);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).peerDependencies, upgraded);
 });

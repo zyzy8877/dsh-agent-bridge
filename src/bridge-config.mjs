@@ -1,4 +1,8 @@
 export const bridgeId = 'dsh-agent-bridge';
+// Git 与注册表是同一插件的两种来源。只接受本项目明确使用的包名。
+export const gitPackage = 'dsh-codex-bridge';
+export const npmPackage = '@zyzy8877/dsh-agent-bridge';
+export const bridgePackages = [gitPackage, npmPackage];
 export const previousBridgeId = 'codex-bridge';
 
 export function isBridgeId(id) {
@@ -13,7 +17,7 @@ export function bridgePatch(layers) {
     if (matches.length > 1) throw new Error('同一补丁中有重复的桥接条目，请合并为一条 dsh-agent-bridge');
     const entry = matches[0];
     if (!entry) continue;
-    if (entry.name && entry.name !== 'dsh-codex-bridge') throw new Error('插件配置身份不一致');
+    if (entry.name && !bridgePackages.includes(entry.name)) throw new Error('插件配置身份不一致');
     if (selected && selected.id !== entry.id) throw new Error('新旧桥接 ID 同时存在，请统一为 dsh-agent-bridge');
     selected = { ...selected, ...entry };
   }

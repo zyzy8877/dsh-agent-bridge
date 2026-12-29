@@ -103,7 +103,7 @@ async function main() {
   } else console.log('Harness 没有在运行，直接安装。');
 
   // 构建与打包放在退出之前：失败时 Harness 不受影响。
-  if (!step('构建并打包 ' + archive, 'pnpm', ['run', 'package:release'])) {
+  if (!step('构建并打包 ' + archive, 'pnpm', ['run', 'package:local'])) {
     console.error('\n构建或打包失败，Harness 未受影响。'); process.exitCode = 1; return;
   }
   const expected = JSON.parse(await readFile(new URL('../dist/build-info.json', import.meta.url), 'utf8'));

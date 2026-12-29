@@ -34,6 +34,10 @@ export function verifyEvidence(reports, expected) {
     assert.equal(item.completed, true);
     assert.equal(item.restored, true);
     if (item.distribution === 'release') assert.deepEqual(item.nativeSuites, nativeSuites);
+    if (item.distribution === 'source') {
+      assert.deepEqual(item.registry, { from: '0.0.0', to: expected.version, listed: true, damagedRejected: true,
+        incompatibleBlocked: true, downgradeBlocked: true, archiveSha256: expected.digest }, '缺少注册表升级验收或候选包不一致');
+    }
   }
   return unit.counts.tests;
 }

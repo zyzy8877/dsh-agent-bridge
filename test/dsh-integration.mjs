@@ -8,7 +8,8 @@ import { createRequire } from 'node:module';
 import { isolatedEnvironment, reservePort, stop } from './dsh-environment.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { npmPackage } from '../src/bridge-config.mjs';
 import manifest from '../package.json' with { type: 'json' };
 import { sourceFingerprint } from '../src/package-fingerprint.mjs';
 import { pluginBuild } from '../scripts/plugin-build.mjs';
@@ -19,9 +20,9 @@ import { connectBridge, runTask, verifyRestart } from './dsh-mcp.mjs';
 const version = manifest.peerDependencies['@deepseek-ai/dsh'];
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const fingerprint = sourceFingerprint('.');
-const archive = join(process.cwd(), 'dist', 'dsh-codex-bridge.tgz');
+const archive = join(process.cwd(), 'dist', 'dsh-agent-bridge.tgz');
 const digest = createHash('sha256').update(await readFile(archive)).digest('hex');
-assert.equal((await readFile('dist/SHA256SUMS', 'utf8')).trim(), digest + '  dsh-codex-bridge.tgz');
+assert.equal((await readFile('dist/SHA256SUMS', 'utf8')).trim(), digest + '  dsh-agent-bridge.tgz');
 const root = await mkdtemp(join(await realpath(tmpdir()), 'bridge-dsh-'));
 const cleanup = directory => rm(directory, { recursive: true, force: true, maxRetries: 6, retryDelay: 300 });
 const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
@@ -87,24 +88,36 @@ async function checkDistribution({ binary, credentials }, distribution) {
     cli(['plugin', '--profile', 'web', 'add', '--ignore-scripts', '--save-exact', reference]);
     const profile = join(home, 'profiles/web');
     const registration = await readJson(join(profile, 'package.json'));
-    assert(registration.dsh.profile.bundles.includes(manifest.name));
-    const plugin = join(profile, 'node_modules', manifest.name);
+    const name = distribution === 'source' ? manifest.name : npmPackage;
+    assert(registration.dsh.profile.bundles.includes(name));
+    const plugin = join(profile, 'node_modules', name);
     const installed = await pluginBuild(plugin);
     assert.equal(installed.version, manifest.version);
     assert.equal(installed.distribution, distribution);
     assert.equal(installed.sourceFingerprint, fingerprint);
     // 模拟旧用户先沿用原配置，再只改 ID 重启。候选包则从首次安装就使用新 ID。
     const patch = [
-      { id: distribution === 'source' ? 'codex-bridge' : 'dsh-agent-bridge', name: manifest.name, config: { port, listenHost: '127.0.0.1', allowedRoots: [cwd] } },
+      { id: distribution === 'source' ? 'codex-bridge' : 'dsh-agent-bridge', name, config: { port, listenHost: '127.0.0.1', allowedRoots: [cwd] } },
       { id: 'llm-deepseek', config: { baseURL: model.url } },
     ];
     const patchPath = join(profile, 'cordis.patch.yml');
     await writeFile(patchPath, JSON.stringify(patch));
-    let saved, previousRequests, originalToken;
+    let saved, previousRequests, originalToken, registry;
     // 允许安装时获取运行依赖。启动后的模型地址固定为回环，禁用外部 HTTP 代理回退。
     const runtimeEnv = { ...env, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1,localhost' };
-    for (const operation of ['启动', '重启']) {
+    const operations = ['启动', '重启'];
+    if (distribution === 'source') operations.push('切换 npm');
+    for (const operation of operations) {
       phase = operation;
+      if (operation === '切换 npm') {
+        cli(['plugin', '--profile', 'web', 'remove', '--ignore-scripts', manifest.name]);
+        const test = fileURLToPath(new URL('./dsh-npm.mjs', import.meta.url));
+        execFileSync(process.execPath, [test, binary, archive], { cwd: workspace, env, timeout: 180000, stdio: 'pipe' });
+        registry = await readJson(join(home, 'registry-check.json'));
+        assert.equal(registry.archiveSha256, digest);
+        patch[0].name = npmPackage;
+        console.log('DSH 注册表安装、版本发现、失败保护及升级通过');
+      }
       if (saved && distribution === 'source') {
         patch[0].id = 'dsh-agent-bridge';
         await writeFile(patchPath, JSON.stringify(patch));
@@ -117,7 +130,7 @@ async function checkDistribution({ binary, credentials }, distribution) {
         const file = join(home, '.credentials.yaml');
         const readToken = async () => credentials.parseCredentialsDocument(await readFile(file, 'utf8'), file)
           .records.get('codex-bridge/mcp-access')?.payload?.token;
-        const call = await connectBridge({ readToken, port, child, version, distribution, fingerprint });
+        const call = await connectBridge({ readToken, port, child, version, distribution: registry ? 'release' : distribution, fingerprint });
         const status = await call('harness_status');
         assert.deepEqual(status.allowedRoots, [cwd]);
         assert.equal(status.access.port, port);
@@ -141,7 +154,7 @@ async function checkDistribution({ binary, credentials }, distribution) {
     assert.equal(model.counts.matched, 1, '重复提交或重启触发额外模型请求');
     phase = '宿主原生检查';
     const nativeSuites = distribution === 'release' ? await nativeChecks({ binary }, plugin, runtimeEnv, workspace) : undefined;
-    return { distribution, modelRequests: model.counts.matched, completed: true, restored: true, nativeSuites };
+    return { distribution, modelRequests: model.counts.matched, completed: true, restored: true, nativeSuites, registry };
   } catch (fault) {
     // 原始 CLI 异常可能携带凭据文件内容。只保留受控错误码及阶段，不输出环境和子进程正文。
     const detail = fault.stderr ? 'CLI exit ' + fault.status : String(fault.message).replaceAll(model.key, '[redacted]').slice(0, 180);

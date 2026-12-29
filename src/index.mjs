@@ -9,7 +9,7 @@ import schema from '@deepseek-ai/schemastery';
 import { credentialKey } from '@deepseek-ai/dsh-credentials';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { openPlanStore } from './plan-store.mjs';
-import { bridgeId, bridgePatch, previousBridgeId } from './bridge-config.mjs';
+import { bridgeId, bridgePackages, bridgePatch, previousBridgeId } from './bridge-config.mjs';
 import { bridgeStoragePaths } from './storage-paths.mjs';
 import { PlanQueue } from './queue.mjs';
 import { HarnessSessions } from './harness.mjs';
@@ -64,6 +64,10 @@ const buildFingerprint = typeof __BRIDGE_BUILD_ID__ === 'string'
 async function effectiveConfig(ctx, config) {
   const profile = ctx.get('profileContext');
   if (!profile) return config;
+  // 必须在打开数据库和监听端口前拒绝同一 profile 重复装载。
+  if (bridgePackages.every(pkg => profile.startedBundles.includes(pkg))) {
+    throw new Error('同一 DSH 配置不能同时启用 Git 和 npm 桥接');
+  }
   const { loadOptionalPatches } = await import('@deepseek-ai/dsh-app-boot');
   const files = [profile.patchPath, join(profile.home, 'cordis.patch.yml'), ...profile.overlayPaths];
   const patch = bridgePatch(files.map(file => loadOptionalPatches('dsh', file) ?? []));

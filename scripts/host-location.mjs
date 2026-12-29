@@ -1,9 +1,10 @@
 // 桥接脚本对 DeepSeek Harness 桌面版安装布局的全部认识：应用包、自带运行时、内置命令行、随包的宿主模块，以及 Harness 主目录的结构。
 // 这些都不是宿主的公开接口；桌面版改了布局时只改本文件。
-// 本模块只拼路径，不访问文件，普通 Node 也能加载；真正读取应用包内的文件须在宿主运行时里进行（见 host-runtime.mjs）。
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, posix, win32 } from 'node:path';
+import { bridgePackages, gitPackage } from '../src/bridge-config.mjs';
 
 // 从当前桌面运行时推导资源目录，允许用户把应用装到含中文和空格的非默认位置。
 export function desktopLayout(platform, executable) {
@@ -23,9 +24,11 @@ export function clientHome(platform, script, configured) {
     if (!paths.isAbsolute(configured)) throw new Error('DSH_HOME 必须是绝对路径');
     return configured;
   }
-  const suffix = paths.join('profiles', 'desktop', 'node_modules', 'dsh-codex-bridge', 'scripts', 'mcp-client.mjs');
-  if (paths.isAbsolute(script) && script.endsWith(paths.sep + suffix)) {
-    return paths.resolve(script.slice(0, -suffix.length));
+  for (const pkg of bridgePackages) {
+    const suffix = paths.join('profiles', 'desktop', 'node_modules', pkg, 'scripts', 'mcp-client.mjs');
+    if (paths.isAbsolute(script) && script.endsWith(paths.sep + suffix)) {
+      return paths.resolve(script.slice(0, -suffix.length));
+    }
   }
 }
 
@@ -56,7 +59,12 @@ export const upgradeGuideDirectory = join(hostPackages, 'dsh', 'docs', 'upgrade-
 export const dshHome = process.env.DSH_HOME ? resolve(process.env.DSH_HOME) : join(homedir(), '.dsh');
 export const profileDirectory = (home = dshHome) => join(home, 'profiles/desktop');
 export const profilePatchPath = (home = dshHome) => join(profileDirectory(home), 'cordis.patch.yml');
-export const installedPluginDirectory = (home = dshHome) => join(profileDirectory(home), 'node_modules/dsh-codex-bridge');
+export function installedPluginDirectory(home = dshHome) {
+  const modules = join(profileDirectory(home), 'node_modules');
+  const installed = bridgePackages.filter(pkg => existsSync(join(modules, pkg, 'package.json')));
+  if (installed.length > 1) throw new Error('检测到 Git 与 npm 两份桥接，请只保留一种安装来源');
+  return join(modules, installed[0] ?? gitPackage);
+}
 // 宿主的本地凭据文件，桥接的本机令牌存在里面。
 export const credentialsPath = (home = dshHome) => join(home, '.credentials.yaml');
 // 宿主工作区登记的存储文件，升级时作为受保护文件核对。

@@ -1,0 +1,89 @@
+name: 版本标签发布
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dsh-agent-bridge-publication
+  queue: max
+
+env:
+  RELEASE_ENABLED: ${{ vars.RELEASE_ENABLED }}
+
+jobs:
+  acceptance:
+    if: >-
+      github.repository == 'zyzy8877/dsh-agent-bridge' &&
+      github.event.created && !github.event.deleted && !github.event.forced
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    needs: acceptance
+    if: vars.RELEASE_ENABLED == 'true' && needs.acceptance.outputs.artifact_id != '' && needs.acceptance.outputs.sha256 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - &candidate
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.acceptance.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist
+      - name: 准备草稿并核对附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA256: ${{ needs.acceptance.outputs.sha256 }}
+        run: node scripts/publish-release.mjs draft
+
+  publish-npm:
+    needs: [acceptance, draft]
+    if: vars.RELEASE_ENABLED == 'true'
+    environment: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - *checkout
+      - *node
+      - *candidate
+      - name: 发布验收通过的归档并回读 npm
+        env:
+          VERIFIED_SHA256: ${{ needs.acceptance.outputs.sha256 }}
+          NPM_AUTH_MODE: ${{ vars.NPM_AUTH_MODE }}
+          NODE_AUTH_TOKEN: ${{ vars.NPM_AUTH_MODE == 'bootstrap' && secrets.NPM_TOKEN || '' }}
+        run: node scripts/publish-release.mjs npm
+
+  finish:
+    needs: [acceptance, draft, publish-npm]
+    if: vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - *checkout
+      - *node
+      - *candidate
+      - name: 复核 npm 与附件并公开 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA256: ${{ needs.acceptance.outputs.sha256 }}
+        run: node scripts/publish-release.mjs finish

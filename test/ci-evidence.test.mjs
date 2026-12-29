@@ -4,7 +4,7 @@ import { verifyEvidence, nativeSuites } from '../scripts/ci-evidence.mjs';
 import { localModel } from './local-model.mjs';
 
 const expected = {
-  revision: 'fixture', fingerprint: 'test-src', digest: 'test-pkg', hostVersion: 'test-host', files: 2,
+  revision: 'fixture', fingerprint: 'test-src', digest: 'test-pkg', version: '0.4.0', hostVersion: 'test-host', files: 2,
   unitRun: { tests: 3, casesSha256: 'a'.repeat(64) },
 };
 
@@ -16,7 +16,9 @@ function sampleReports() {
       counts: { tests: 3, passed: 3, failed: 0, skipped: 0, cancelled: 0, todo: 0 } },
     'dsh-linux': { ...run, sourceFingerprint: expected.fingerprint, archiveSha256: expected.digest,
       host: expected.hostVersion, profile: 'web', model: 'loopback',
-      cases: [{ distribution: 'source', modelRequests: 1, completed: true, restored: true },
+      cases: [{ distribution: 'source', modelRequests: 1, completed: true, restored: true,
+        registry: { from: '0.0.0', to: expected.version, listed: true, damagedRejected: true,
+          incompatibleBlocked: true, downgradeBlocked: true, archiveSha256: expected.digest } },
         { distribution: 'release', modelRequests: 1, completed: true, restored: true, nativeSuites: [...nativeSuites] }] },
   };
 }
@@ -65,6 +67,9 @@ test('真实 DSH 必须验证同一候选包、两种安装来源、一次派发
     host => { host.cases.pop(); },
     host => { host.cases[1].distribution = 'source'; },
     host => { host.cases[1].nativeSuites.pop(); },
+    host => { delete host.cases[0].registry; },
+    host => { host.cases[0].registry.archiveSha256 = 'another'; },
+    host => { host.cases[0].registry.damagedRejected = false; },
     host => { host.cases[0].modelRequests = 0; },
     host => { host.cases[1].modelRequests = 2; },
     host => { host.cases[0].restored = false; },

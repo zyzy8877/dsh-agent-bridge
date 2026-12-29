@@ -3,11 +3,17 @@ name: 桥接插件 Ubuntu 验收
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
   workflow_call:
+    outputs:
+      artifact_id:
+        description: 本次构建的候选包
+        value: ${{ jobs.candidate.outputs.artifact_id }}
+      sha256:
+        description: 通过全部验收的归档摘要
+        value: ${{ jobs.verify.outputs.sha256 }}
 
 permissions:
   contents: read
@@ -41,6 +47,8 @@ jobs:
   candidate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      artifact_id: ${{ steps.archive.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,10 +61,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run package:release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: archive
         with:
-          name: dsh-bridge-${{ github.sha }}
+          name: dsh-bridge-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            dist/dsh-codex-bridge.tgz
+            dist/dsh-agent-bridge.tgz
+            dist/release-manifest.json
             dist/SHA256SUMS
           if-no-files-found: error
 
@@ -77,7 +87,8 @@ jobs:
         run: pnpm run test:smoke source
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dsh-bridge-${{ github.sha }}
+          artifact-ids: ${{ needs.candidate.outputs.artifact_id }}
+          merge-multiple: true
           path: dist
       - run: pnpm run test:smoke release
       - name: 为原生契约检查准备仓库运行依赖
@@ -95,6 +106,8 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.verified.outputs.sha256 }}
     steps:
       - name: 阻止缺失、跳过、取消或失败的前置任务放行
         if: needs.unit.result != 'success' || needs.candidate.result != 'success' || needs.integration.result != 'success'
@@ -106,7 +119,8 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dsh-bridge-${{ github.sha }}
+          artifact-ids: ${{ needs.candidate.outputs.artifact_id }}
+          merge-multiple: true
           path: dist
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -114,7 +128,10 @@ jobs:
           merge-multiple: true
           path: reports
       - name: 核对 Ubuntu 测试清单、提交、宿主版本与安装包摘要
+        id: verified
         env:
           UNIT_TEST_COUNT: ${{ needs.unit.outputs.tests }}
           UNIT_CASES_SHA256: ${{ needs.unit.outputs.cases_sha256 }}
         run: node scripts/verify-ci.mjs
+      - name: 离线演练双渠道发布、重试与冲突拦截
+        run: node scripts/rehearse-release.mjs

@@ -1,6 +1,15 @@
 {
   "name": "dsh-codex-bridge",
-  "version": "0.4.0-rc.1-3",
+  "version": "0.4.0",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zyzy8877/dsh-agent-bridge.git"
+  },
+  "homepage": "https://github.com/zyzy8877/dsh-agent-bridge",
+  "bugs": {
+    "url": "https://github.com/zyzy8877/dsh-agent-bridge/issues"
+  },
   "description": "Local authenticated MCP and durable review-gated plans inside DeepSeek Harness Desktop",
   "type": "module",
   "license": "MIT",
@@ -49,12 +58,14 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "package:local": "pnpm run build && node scripts/package-release.mjs local",
     "package:release": "pnpm run build && node scripts/package-release.mjs",
     "test": "node --test \"test/*.test.mjs\"",
     "test:upgrade": "pnpm run build && node scripts/upgrade-regression.mjs",
     "test:binding": "pnpm run build && node scripts/binding-regression.mjs",
     "test:smoke": "node test/package-smoke.mjs",
     "test:dsh": "node test/dsh-integration.mjs",
+    "test:release": "node scripts/rehearse-release.mjs",
     "test:desktop": "node test/dsh-desktop.mjs",
     "test:clients": "node test/dsh-desktop.mjs clients",
     "test:ci": "node --test --test-reporter=./scripts/ci-reporter.mjs \"test/*.test.mjs\"",

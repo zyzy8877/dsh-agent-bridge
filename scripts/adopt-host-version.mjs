@@ -1,7 +1,7 @@
 // 在当前安装的宿主上实测桥接：把 package.json 的依赖声明改成已安装宿主里各包的实际版本，并跑完全部验证；任一步失败即还原。
 // peerDependencies 记录实测过的宿主版本；宿主是否加载插件由 engines.dsh 的范围决定，范围内的新宿主不必重新适配。
 // 宿主换了版本时，范围的下限随之改成它，上限是下一个小版本。
-// 插件版本号跟随实测的宿主版本：宿主换了版本就改成它；同一宿主下再发布时由人工追加 -1、-2（如 0.2.2-rc.5-1），本脚本不改。
+// 插件独立使用 SemVer，适配宿主只更新其依赖和准入范围。
 // 只改本仓库的 package.json 与 dist；不安装、不提交、不改宿主配置。在仓库根目录运行：
 //   node scripts/adopt-host-version.mjs
 import { execFile } from 'node:child_process';
@@ -30,7 +30,7 @@ function admissionRangeFrom(testedVersion) {
   return '>=' + testedVersion + ' <' + major + '.' + (minor + 1) + '.0-0';
 }
 
-// peerDependencies 每一项都钉成宿主里该包的实际版本；宿主版本变了时，插件版本号和 engines.dsh 的范围随之改写。
+// peerDependencies 每一项都钉成宿主里该包的实际版本；宿主版本变了时，只调整 engines.dsh 的范围。
 // installedVersions：包名 → 宿主实际版本；宿主里没有的包为 undefined。
 export function pinHostVersions(manifestText, installedVersions) {
   const manifest = JSON.parse(manifestText);
@@ -49,11 +49,8 @@ export function pinHostVersions(manifestText, installedVersions) {
     text = replaceDeclaration(text, name, declared, installed);
     changes.push({ name, from: declared, to: installed });
   }
-  // 只在宿主换版本时改：同一宿主下的 -1、-2 后缀是人工发布序号，重跑适配不能把它抹掉。
   const hostChange = changes.find(change => change.name === hostPackage);
   if (hostChange) {
-    text = replaceDeclaration(text, 'version', manifest.version, hostChange.to);
-    changes.push({ name: '插件版本号', from: manifest.version, to: hostChange.to });
     const range = admissionRangeFrom(hostChange.to);
     text = replaceDeclaration(text, 'dsh', declaredRange, range);
     changes.push({ name: '宿主准入范围', from: declaredRange, to: range });
@@ -84,7 +81,7 @@ async function printInstallCommands() {
   const quote = value => '"' + value.replaceAll('"', '\\"') + '"';
   console.log('\n要安装到 Harness，运行：node scripts/upgrade.mjs');
   console.log('它会在确认空闲后让 Harness 退出、安装、重新打开并核验。也可以手工分步：');
-  console.log('  1. pnpm run package:release');
+  console.log('  1. pnpm run package:local');
   console.log('  2. 退出 Harness 后运行：');
   console.log('     ELECTRON_RUN_AS_NODE=1 ' + quote(appExecutable) + ' scripts/install.mjs dist/dsh-codex-bridge.tgz ' + roots.map(quote).join(' '));
   console.log('  3. 重新打开 Harness 后运行：');

@@ -11,7 +11,9 @@
 
 ## 从 DSH 安装
 
-需要 Git、可用的 npm 注册表和受支持的 DSH 版本（`>=0.4.0-rc.1 <0.5.0-0`）。
+支持 DSH `>=0.4.0-rc.1 <0.5.0-0`。当前从 GitHub 安装，需要 Git 和可访问的 npm 注册表。
+
+npm 首次发布后，可在「添加插件」输入 `@zyzy8877/dsh-agent-bridge` 安装预构建包。两种来源只选一个。
 
 1. 在 DSH 打开「插件 → 添加插件」，粘贴下面的地址，点击「安装」，完成后点「立即启用」。不需要自己编译。
 
@@ -41,7 +43,9 @@
 
 ## 手动更新
 
-从 GitHub 安装时，DSH 获取 `main` 的当前提交。重启 DSH 不会自动更新插件。
+**npm 安装**　发布后，在 DSH 插件页选择更高的兼容版本，确认更新。发布新版本不会替你更新本机插件。
+
+**GitHub 安装**　DSH 获取 `main` 的当前提交。重启 DSH 不会自动更新插件。
 
 1. 确认会话和后台作业已停止，备份配置与任务数据，完全退出 DSH。
 2. 在已配置 DSH CLI 的终端执行以下命令。
@@ -238,7 +242,8 @@
 开发环境使用 Node 22.22.3 和 pnpm 12.15.0。先执行 `pnpm install --frozen-lockfile`。以下命令相互独立。
 
 - `pnpm test` 只运行单元测试，不构建插件，不启动 DSH。
-- `pnpm run package:release` 在临时目录生成独立清单，输出 `dist/dsh-codex-bridge.tgz` 和 `dist/SHA256SUMS`。根目录的 `pnpm pack` 打包源码入口。
+- `pnpm run package:release` 在临时目录生成独立清单，输出 `dist/dsh-agent-bridge.tgz`、`SHA256SUMS` 和 `release-manifest.json`。
+- `pnpm run test:release` 在打包后执行 npm 离线试运行及双渠道发布演练。配置见[发布说明](https://github.com/zyzy8877/dsh-agent-bridge/blob/main/docs/publishing.md)。
 - `pnpm run test:smoke source` 从当前本地 Git 提交安装，工作树中的运行源码应与 HEAD 一致。用 `pnpm run test:smoke release` 检查预构建包，两者都在临时目录中使用模拟的 DSH 模块和独立凭据。
 - `pnpm run test:ci` 与 `pnpm test` 使用相同的单元测试集合，额外记录实际运行的用例摘要、失败、跳过与取消数量。
 - `pnpm run test:dsh` 用真实 DSH 加本地模拟模型，分别从当前 Git 提交和预构建包安装、运行任务、审核并重启。先生成候选包，运行时使用 Node 26.15.1。无需个人 API 密钥。
