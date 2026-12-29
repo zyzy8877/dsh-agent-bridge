@@ -11,6 +11,8 @@
 
 ## 从 DSH 安装
 
+需要 Git、可用的 npm 注册表和受支持的 DSH 版本（`>=0.4.0-rc.1 <0.5.0-0`）。
+
 1. 在 DSH 打开「插件 → 添加插件」，粘贴下面的地址，点击「安装」，完成后点「立即启用」。不需要自己编译。
 
    ```text
@@ -33,15 +35,22 @@
 3. 完整退出并重新打开 DSH，按 [客户端配置说明](docs/clients.md) 接入 Codex、Claude Code 或 Antigravity。调用 `harness_status` 检查连接和授权目录。
 4. 在客户端发送「为当前对话新建并绑定 DSH 会话」。每个对话只需绑定一次。
 
-已有配置的用户升级后可以继续用原来的端口、授权目录、会话和令牌。主目录的 `cordis.patch.yml` 如果也设置了 `config`，会整块覆盖 desktop 配置。详见 [旧配置升级](#旧配置升级)。
+若 DSH 主目录下的 `cordis.patch.yml` 也配置了此插件，其中的 `config` 会完整覆盖 desktop 配置。
 
-[远程访问](docs/remote-access.md) · [测试说明](docs/ci.md) · [变更记录](CHANGELOG.md)
+[远程访问](docs/remote-access.md) · [测试说明](docs/ci.md)
 
-## 版本号
+## 手动更新
 
-声明支持的宿主范围写在 `package.json` 的 `engines.dsh`，当前是 `>=0.4.0-rc.1 <0.5.0-0`。同一小版本内的后续 Harness 版本直接可用，不需要更新插件；能否派发由启动自检决定，见“宿主升级后”。
+从 GitHub 安装时，DSH 获取 `main` 的当前提交。重启 DSH 不会自动更新插件。
 
-`peerDependencies` 记录实测过的宿主版本，当前是 `0.4.0-rc.1`。插件版本号跟随它：首次发布与宿主同号，之后追加序号（`0.4.0-rc.1-1`、`-2`……，当前是 `0.4.0-rc.1-3`）。
+1. 确认会话和后台作业已停止，备份配置与任务数据，完全退出 DSH。
+2. 在已配置 DSH CLI 的终端执行以下命令。
+
+   ```sh
+   dsh plugin --profile desktop add --ignore-scripts --save-exact https://github.com/zyzy8877/dsh-agent-bridge.git
+   ```
+
+3. 重新打开 DSH，调用 `harness_status` 核对插件版本和构建指纹。
 
 ## 接口
 
@@ -75,7 +84,7 @@
 
 派发前按计划创建顺序，每组最多并发检查 4 个独立会话。较早的会话忙碌、未确认空闲或检查超时，本轮先跳过，下一轮仍保留原优先级。等待期间预读到的空闲结果会在轮到该计划时再核实。写库和实际提交继续串行。对账后的计划只在同一轮派发中复用。
 
-`stage_events` 默认只读当前尝试。连续翻页时传 `scope=attempt` 和上一页的 `nextSeq` 作为 `afterSeq`，根据 `hasMore` 判断是否继续。只传 `afterSeq` 仍按旧接口读取整个会话。每页最多向宿主请求 `limit + 1` 条，已知尝试上界时不会读过该位置。
+`stage_events` 默认读取当前尝试。分页时指定 `scope=attempt`，将上一页的 `nextSeq` 作为 `afterSeq`，根据 `hasMore` 判断是否继续。指定 `scope=session` 或仅传 `afterSeq` 时，读取范围为整个会话。
 
 阶段状态与默认下一步（`src/stage-states.mjs`）：
 
@@ -89,7 +98,7 @@
 | `cancelled` | 阶段已放弃，后续阶段不会越过它 | `replan-or-cancel-plan` |
 | `passed` | 已通过，不可再改 | — |
 
-计划级 `completion`：`in_progress`、`needs_attention`、`ready_for_final_review`（阶段全部通过，还欠 `plan_review`）、`completed`、`cancelled`；旧版无契约计划全部通过时为 `legacy_completed`。对应的下一步有 `review-task-evidence`、`address-review-findings`、`deliver`、`none`。
+计划状态由 `completion` 表示。阶段全部通过后，计划进入 `ready_for_final_review`。调用 `plan_review` 完成终审，通过后状态为 `completed`。其他状态包括 `in_progress`、`needs_attention` 和 `cancelled`。按 `nextAction` 执行下一步。
 
 `plan_wait` 只在状态变化或出现新的待审成果时提前返回，步数、用量、回复正文这类进度不结束等待。每次以返回的 `revision` 继续等，以 `nextAction` 判断下一步。
 
@@ -154,101 +163,36 @@
 ## 对账、读取延迟与恢复
 
 - 桥接每 2 秒对账一次，会话事件只让对账提前发生；状态的正确性不依赖事件。
-- 单次会话读取限时 2 秒。逾时、撞上未返回的旧读取、读取期间会话仍在变化，都算读取延迟：同一阶段连续 3 轮才上报为 `needs_attention`，恢复后自动回到执行中。排队阶段读不到会话时只继续排队；待审阶段保持 `awaiting_review`，只在备注说明，审核时会重新核对会话。审核、续跑遇到时得到可重试的拒绝。
+- 单次会话读取限时 2 秒。逾时、上一次读取尚未返回、读取期间会话仍在变化，都算读取延迟：同一阶段连续 3 轮才上报为 `needs_attention`，恢复后自动回到执行中。排队阶段读不到会话时只继续排队；待审阶段保持 `awaiting_review`，只在备注说明，审核时会重新核对会话。审核、续跑遇到时得到可重试的拒绝。
 - 会话事件逐条折算：一条事件折算出错（缺字段或取值无法解析）时，阶段停在该事件之前并转为 `needs_attention`，备注指出事件类型与序号；插件适配后从同一位置继续，不会跳过它。这期间 `stage_cancel` 仍会请 DSH 停止，宿主确认会话与归属工作都停止后阶段转为 `cancelled`，计划可以照常结束。
 - 队列循环出错（例如状态库被锁）记在 `harness_status.queueFailure`，下一轮自动重试，成功即清除。
 - 某个阶段对账推出的记录不符合存储结构时（桥接自身缺陷），只把这个阶段记为 `needs_attention`（取消中且宿主已确认停止的记为 `cancelled`），备注写明字段，本轮对它的改动全部丢弃；其他计划照常对账。
 - `stage_cancel` 之后阶段停在 `cancel_requested` 且备注写着取消待核对时，再调一次会重新请求停止。宿主确认停止后才变为 `cancelled`。
-- 取消生效后，当前尝试的事件最多读到最后确认的位置。续跑沿用原会话和可选的 `expectedRevision`，不把期间其他任务的回复或用量归入旧尝试。显式指定 `scope=session` 仍可读整个会话。
+- 取消生效后，当前尝试的事件最多读到最后确认的位置。续跑沿用原会话和可选的 `expectedRevision`，其他任务的回复和用量不计入本次尝试。显式指定 `scope=session` 仍可读整个会话。
 - 阶段交接只列出通过独立核查的成果。自述和退出码不符合预期的测试仍保存在完整评审中。子任务检查失败后暂时视为空闲未确认，间隔 2 秒可再次检查，宿主重挂后重新核实。
-- 取消请求可带 `attemptRequestId`（状态摘要里的 `stage.attempt.requestId`）。返工或续跑已开始新的尝试时，带旧标识的请求返回 `ATTEMPT_SUPERSEDED`，不会停止、撤回或放弃新的尝试；阶段还没派发过时返回 `ATTEMPT_UNKNOWN`。
+- 取消请求可带 `attemptRequestId`（状态摘要里的 `stage.attempt.requestId`）。返工或续跑后，若标识指向上一次尝试，桥接返回 `ATTEMPT_SUPERSEDED`，当前尝试继续执行。阶段尚未派发时返回 `ATTEMPT_UNKNOWN`。
 - 重启后从原会话和回执核对，只自动发送明确还没发出的排队阶段，不重放已发出的请求。Harness 重启前做过工具操作的阶段会进入 `needs_attention`，由 Codex 核对副作用。
 - 保存派发状态失败时，`queueFailure` 记录故障。下一轮从库里重读，仍为 `queued` 时可以派发，已为 `submitting` 时只对账。客户端重试沿用原请求 ID 和参数。
 - 重排后可以用原请求核对退役阶段的续跑和返工回执，不能对退役阶段发起新操作。`latestCheckpoint` 优先展示现行阶段的检查点。
 
-## 安装、升级与回退
+## DSH 兼容性检查
 
-| 安装入口 | 地址模板 | 实际加载 |
-| --- | --- | --- |
-| Git 仓库 | `https://github.com/zyzy8877/dsh-agent-bridge.git` | `main` 上的 JS 源码，可能包含尚未发版的改动。需要 Git 和可用的依赖注册表 |
-| 指定版本 | `https://github.com/zyzy8877/dsh-agent-bridge/releases/download/<tag>/dsh-codex-bridge.tgz` | 该版本的预构建附件，已打包 MCP SDK 和 Zod。待首个 Release 发布后可用 |
+实测 DSH 版本为 `0.4.0-rc.1`。在插件目录运行 `node scripts/doctor.mjs` 可检查宿主版本、插件配置、MCP 连接和状态库。该命令只读，检查失败时返回非零退出码。
 
-两个入口都不需要用户编译。DSH 按 Git 来源处理仓库地址，不会自动改用 Release 附件。不要选择 GitHub 自动生成的源码压缩包。详见 [DSH 的组合包与配置覆盖规则](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.1/docs/user/develop/basic/publish.zh.md)。
-
-通过 DSH 添加的插件请在 DSH 中更新或移除。切换来源前先核对当前版本和数据兼容性，避免重复启用。仓库地址默认安装 `main` 的当前提交。更新需要手动操作，重启 DSH 不会自动拉取后续提交。升级前请妥善备份本地状态。新存储格式的自动迁移仍在计划中。
-
-### 旧配置升级
-
-新插件 ID 为 `dsh-agent-bridge`。升级时，在原有配置里把 `id: codex-bridge` 改为 `id: dsh-agent-bridge` 即可。保留原有的 `name`、`config`、凭据和数据文件。若有多层配置，请一起修改。回退到旧版时把 ID 改回去。
-
-只含原有 `name`、`config` 和启用状态的旧配置可以继续读取，插件不会改写文件。新旧 ID 并存、旧条目被停用或含有其他宿主设置时，桥接会停止加载并提示检查配置。
-
-### 旧版 macOS 手动安装器
-
-以下命令仅用于旧安装器管理的环境或开发者回归，依赖桌面应用内的运行时。已有 DSH 直装记录时不要叠加旧安装器。
-
-从仓库根目录运行升级命令。
-
-```sh
-node scripts/upgrade.mjs
-```
-
-1. Harness 在运行时，构建前和请求退出前均检查会话、作业和执行中的阶段。绑定会话仅有待处理输入或子任务检查时也会复核，仍忙则不自动退出。
-2. 构建并打包。失败时 Harness 不受影响。
-3. 请 Harness 退出。它常常不自动退出，这时手动退出即可，脚本最多等 5 分钟，不强杀。
-4. 运行安装器 `scripts/install.mjs`：先跑首次绑定隔离回归，再备份、安装、核对构建指纹和受保护文件。
-5. 重新打开 Harness（原本没在运行则不打开，需手动 `open -a "DeepSeek Harness"`），等桥接以新构建就绪，再运行安装核验与诊断。
-
-- 升级只更新插件包和必要的安装引用；`cordis.patch.yml`、Codex 配置、白名单、绑定和计划保持原样，安装前后逐字节核对。
-- 安装器自身的故障注入回归不在安装时跑。改过 `scripts/` 下的安装、备份或恢复代码后，安装前先运行 `pnpm run test:upgrade`（`adopt-host-version.mjs` 包含这项检查）；`upgrade.mjs` 不会替你检查。
-- 安装前和写回时复核插件登记、补丁和锁文件。即使包管理器正常退出，发现其他插件被改动也会停止并保留现场。
-- 备份与恢复遵循 `stateDatabasePath`、`bindingRegistryPath` 和 `workspaceRegistrationPath`，库文件与 WAL、SHM 一起处理。完整恢复时发现快照路径与当前配置不同会先停止。
-- 快照位于 `~/Documents/backup/dsh-codex-bridge/<时间戳>/`。首次绑定回归通过后才报告安装完成并轮换，保留最近 3 份完整快照。未完成或指纹不符的目录单独保留，退版前的备份不参与轮换。
-- 首次安装（配置里还没有 `allowedRoots`）在 Harness 退出后手工执行：
-
-```sh
-ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install.mjs /absolute/path/dist/dsh-codex-bridge.tgz /authorized/workspace/root
-```
-
-- 打开 Harness 后用同样的方式运行 `scripts/verify-install.mjs`，只读核验运行版本、构建指纹、已安装文件和鉴权 MCP。
-- 卸载：Harness 停止后运行 `scripts/uninstall.mjs`。先写一份与安装相同的快照（`before-uninstall-*`），只删桥接自己的配置条目，同一块里的其他插件保留；中途失败时写回已改的文件。
-- 退版：Harness 停止后运行 `scripts/rollback.mjs <备份目录>`，只切换插件包，保留当前配置、绑定和计划。`--restore-snapshot` 会整份恢复快照，可能覆盖之后的计划和回执，须单独授权。
-
-## 宿主升级后
-
-宿主在声明范围内升级时，桥接照常加载，不需要重装。
-
-1. `node scripts/doctor.mjs`：只读，列出宿主准入、宿主升级说明、已安装插件、配置、令牌、运行状态、会话事件结构、额外可写目录、状态库、远程 key 等检查项，有问题时退出码非零。全部正常就不用处理；“宿主准入”一项会注明当前版本是否实测过。“会话事件结构”一项对着宿主随应用包发布的结构定义，核对桥接读取的事件字段和取值还在不在，不用等任务跑起来才发现。“宿主升级说明”一项在宿主换了版本时，列出上次适配之后宿主新增的升级说明（清单记在 `host-upgrade-notes.json`，适配脚本通过后更新），适配前逐条看。
-2. 出现下面任一情况才需要适配：宿主超出声明范围、“运行状态”报宿主接口缺失、“会话事件结构”报不一致、阶段报 `EVENT_SHAPE_CHANGED`。在仓库根目录运行 `node scripts/adopt-host-version.mjs`：脚本将 `peerDependencies` 对齐宿主实际版本并改写 `engines.dsh` 的范围，再跑构建、原生测试、全部单元测试和升级门禁，任一步失败即还原清单。接口确有变化时测试会指出是哪一项，改完代码再运行。
-3. 验证通过后按上面的方式安装。若宿主已拒绝加载旧插件，升级脚本无法通过桥接确认空闲。请先在 DSH 确认会话和后台作业已停止，手动退出后再升级，重新打开后运行安装核验。
-
-在未实测的版本上，自检和诊断通过只说明用到的接口、事件字段和取值还在，行为有没有变没有验证过。想确认时运行第 2 步的脚本，它同时把实测版本推进到当前宿主。
-
-桥接只用宿主的公开接口：各包 `exports` 声明的入口、挂在上下文上的服务的公开成员、宿主声明的通知，以及宿主发布了结构定义的会话事件。用到哪些登记在两处：
-
-- `src/host-contract.mjs`：宿主服务的方法与属性、Agent 级接口所在的类、订阅的宿主通知。对这些服务的调用都在 `src/harness.mjs`。
-- `src/host-event-fields.mjs`：读取的会话事件、字段和据以分支的取值。读取点都在 `src/host-events.mjs`。
-
-登记与实际访问是否一致由单元测试从源码核对，访问了没登记或登记了没访问都会失败。核对分三个时机：
-
-| 时机 | 核对什么 | 不符时 |
-|---|---|---|
-| 启动自检 | 服务的方法与属性、Agent 级接口所在的类、事件名 | 桥接保持不兼容，只读工具可用，`harness_status.hostContract` 列出缺失项 |
-| 读到事件时 | 必需字段 | 报 `EVENT_SHAPE_CHANGED`：折算时阶段停在该事件处，适配后从原位置继续；取消时能归到本次尝试的工作照常请宿主停止，缺字段的事件在阶段备注里点名 |
-| 适配与诊断 | 上面全部成员对着宿主导出的真实类；事件字段、取值和会话头字段对着宿主的结构定义 | 适配脚本的原生测试失败并点名；`doctor.mjs` 的“会话事件结构”报不一致 |
-
-投影（`inbox`、`subagentCatalog`、`userQuestions`）没有事先核对的办法：宿主不提供查询已注册投影的公开方法，改名只会表现为状态不准。
-
-契约只查得到服务自己的成员，查不到服务返回的对象上的成员（工作区、Agent、作业）。这部分靠原生测试对着真实对象核对，以及升级门禁里的首次绑定回归；判断新宿主时要把适配脚本的 8 步跑完，不能只看前几项。
+| 检查项 | 排查方式 |
+| --- | --- |
+| 宿主接口 | 查看 `harness_status.hostContract` 中的缺失项。接口不完整时仅提供只读能力。 |
+| 会话事件 | 出现 `EVENT_SHAPE_CHANGED` 时，根据 `harness_status.eventShape` 核对事件类型和字段。 |
+| 任务队列 | 查看 `harness_status.startupFailure` 和 `harness_status.queueFailure`。 |
 
 ## 远程访问
 
-新安装默认监听 `127.0.0.1:21986`，所有请求（含 `/health`）都要 `Authorization: Bearer <key>`。本机令牌只对回环来源有效；远程 key 用 `node scripts/access-key.mjs add|list|remove <名称>` 管理，修改后无需重启。旧安装若依赖默认的全网卡监听，请在升级前显式选择可信接口。非回环来源最多占 64 个连接，余下的留给本机。防爆破、远程 Codex 的配置和提示词、已知风险见 [docs/remote-access.md](docs/remote-access.md)。
+默认监听 `127.0.0.1:21986`。所有请求（含 `/health`）均需提供 `Authorization: Bearer <key>`。本机令牌仅限回环连接。远程设备使用独立密钥，详见[远程接入说明](docs/remote-access.md)。
 
 ## 诊断
 
 - `harness_status`：`harnessVersion` 与 `testedHarnessVersion`（两者不同表示当前宿主在声明范围内但未实测）、`compatible`、`queueFailure`、`startupFailure`、`hostContract`、`eventShape`、`activity`（绑定会话是否空闲及原因）、`testCapabilities`、`sessionReadTimings`（会话读取的次数、慢读取次数，以及落盘、读取、活动判定三步的最大耗时；只在内存累计，重启清零）、`access`、`logging`。
-- 日志：`~/.dsh/logs/codex-bridge/`，只记元数据（不含提示、回复、凭据、工具参数），按大小和天数轮转。`diagnostics_export` 可按 `planId` 导出。
+- 通过 `harness_status.logging.directory` 查看日志目录。日志仅记录元数据，按大小和天数轮转。使用 `diagnostics_export` 可按 `planId` 导出诊断包。
 - `node scripts/collab-usage.mjs --rollout <Codex 会话记录.jsonl> --plan <planId>`：统计一个计划在 Codex 一侧的请求数、用量和等待空转，只在仓库里使用。
 - `node scripts/usage-report.mjs [--week YYYY-MM-DD]`：按周汇总执行与审核、DSH 一侧的时间去向（模型、工具、失败请求的等待）以及桥接的调用和运行时间段。只读，只输出数字，只在仓库里使用。会话经宿主自己的持久化插件只读打开，不解析会话文件。
 
@@ -263,8 +207,6 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 | 插件配置（`allowedRoots`、`port`、`listenHost` 等） | `~/.dsh/profiles/desktop/cordis.patch.yml` 中的 `id: dsh-agent-bridge` 条目 |
 
 `allowedRoots` 里已删除或未挂载的目录不授权任何目录，其余根目录照常生效；`doctor.mjs` 的“桥接配置”一项会把失效的目录列出来。
-
-状态库为空而旧的 `codex_bridge.json` 仍有计划时拒绝启动（`PLAN_STORE_MIGRATION_REQUIRED`），迁移约定见 CHANGELOG 的“0.5.0：计划状态库”。
 
 ## 代码结构
 
@@ -298,7 +240,6 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 - `pnpm test` 只运行单元测试，不构建插件，不启动 DSH。
 - `pnpm run package:release` 在临时目录生成独立清单，输出 `dist/dsh-codex-bridge.tgz` 和 `dist/SHA256SUMS`。根目录的 `pnpm pack` 打包源码入口。
 - `pnpm run test:smoke source` 从当前本地 Git 提交安装，工作树中的运行源码应与 HEAD 一致。用 `pnpm run test:smoke release` 检查预构建包，两者都在临时目录中使用模拟的 DSH 模块和独立凭据。
-- `pnpm run test:upgrade` 另行构建并运行首次绑定回归、安装故障注入和模拟安装成功路径。需要真实 macOS 宿主环境。
 - `pnpm run test:ci` 与 `pnpm test` 使用相同的单元测试集合，额外记录实际运行的用例摘要、失败、跳过与取消数量。
 - `pnpm run test:dsh` 用真实 DSH 加本地模拟模型，分别从当前 Git 提交和预构建包安装、运行任务、审核并重启。先生成候选包，运行时使用 Node 26.15.1。无需个人 API 密钥。
 - [Ubuntu CI](.github/workflows/ci.yml) 每次运行一份通用单测、构建一次，并用真实 DSH 验证 Git 源码和候选包。汇总作业核对提交、用例、宿主与候选包摘要。

@@ -80,7 +80,7 @@ export async function adoptHostVersion({ manifestPath, installedVersions, steps,
 async function printInstallCommands() {
   let roots;
   try { roots = (await readBridgeConfig()).allowedRoots; }
-  catch (fault) { console.log('\n读取桥接配置失败（' + fault.message + '），请按 README“安装、升级与回退”手工填写目录参数。'); return; }
+  catch (fault) { console.log('\n读取桥接配置失败（' + fault.message + '），请按 README 的“从 DSH 安装”检查 allowedRoots 配置。'); return; }
   const quote = value => '"' + value.replaceAll('"', '\\"') + '"';
   console.log('\n要安装到 Harness，运行：node scripts/upgrade.mjs');
   console.log('它会在确认空闲后让 Harness 退出、安装、重新打开并核验。也可以手工分步：');

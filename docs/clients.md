@@ -1,6 +1,6 @@
 # 本机 MCP 接入
 
-这些模板用于本机验收，覆盖 Codex CLI 和桌面端、Claude Code CLI 和 Claude Desktop 的 Code 模式、Antigravity CLI 和 Antigravity App。真实客户端的聊天标识、恢复行为和完整任务流程仍待验证。现有任务参数仍沿用 `codexThreadId`，不要猜测 ID 或用项目名冒充会话标识。
+这些模板用于本机验收，覆盖 Codex CLI 和桌面端、Claude Code CLI 和 Claude Desktop 的 Code 模式、Antigravity CLI 和 Antigravity App。真实客户端的聊天标识、恢复行为和完整任务流程仍待验证。`codexThreadId` 必须使用实际会话标识，不能用项目名代替。
 
 ## 准备
 
@@ -10,11 +10,11 @@
 
 自动模式用已安装插件内的脚本读取本机凭据，依赖桌面应用自带的运行时。脚本默认使用 macOS 的 `/Applications/DeepSeek Harness.app`，Windows 首先按 `%LOCALAPPDATA%\Programs\DeepSeek Harness\DeepSeek Harness.exe` 定位。位置不同时，在客户端环境里将 `DSH_BRIDGE_EXECUTABLE` 指向实际的可信可执行文件。Windows 默认位置与命令行引号仍待实机核对。
 
-手动模式只在本机打开 DSH 主目录下的 `.credentials.yaml`，找到 `records` 下的 `codex-bridge/mcp-access`，用这一项的 `payload.token` 替换 `LOCAL_TOKEN`。不要复制模型密钥、整份凭据文件或远程设备的密钥。不得将令牌写入工作区、截图、工单或聊天。更换令牌后重新连接，手动配置还须替换旧值。
+手动模式只在本机打开 DSH 主目录下的 `.credentials.yaml`，找到 `records` 下的 `codex-bridge/mcp-access`，用这一项的 `payload.token` 替换 `LOCAL_TOKEN`。不要复制模型密钥、整份凭据文件或远程设备的密钥。不得将令牌写入工作区、截图、工单或聊天。更换令牌后，先同步更新手动配置，再重新连接。
 
 ## Codex CLI 与桌面端
 
-编辑用户目录里的 `.codex/config.toml`，或 `CODEX_HOME` 下的 `config.toml`。仅用于本地 HTTP 连接。自动配置前移除这个服务的静态 Authorization 头、显式 bearer 设置和冲突的旧认证。
+编辑用户目录里的 `.codex/config.toml`，或 `CODEX_HOME` 下的 `config.toml`。仅用于本地 HTTP 连接。自动配置前移除这个服务的静态 Authorization 头、显式 bearer 设置和其他冲突的认证设置。
 
 ### 自动读取
 
