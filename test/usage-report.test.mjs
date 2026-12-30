@@ -146,3 +146,121 @@ test('桥接日志：没有日志时不编造运行时间段和未运行时长',
   const log = summarizeBridgeLog([], week, at('22', '16:00'));
   assert.deepEqual([log.tools, log.runs, log.logFrom, log.notRunningMinutes], [{}, [], null, 0]);
 });
+
+test('桥接日志：两个启动批次时间重叠时按运行区间并集计算停机，并保留两条明细', () => {
+  const records = [
+    logRecord(at('22', '10:00'), 'plugin.ready'),
+    logRecord(at('22', '10:40'), 'plugin.ready', { boot_id: 'boot-b', plugin_version: '0.4.0' }),
+    logRecord(at('22', '11:00'), 'plugin.stopped'),
+    logRecord(at('22', '11:20'), 'plugin.stopped', { boot_id: 'boot-b', plugin_version: '0.4.0' }),
+  ];
+  const log = summarizeBridgeLog(records, week, at('22', '12:00'));
+  assert.deepEqual(log.runs, [
+    { from: at('22', '10:00'), to: at('22', '11:00'), version: '0.3.0-rc.5', stillRunning: false },
+    { from: at('22', '10:40'), to: at('22', '11:20'), version: '0.4.0', stillRunning: false },
+  ]);
+  // 窗口 10:00–12:00 共 120 分钟，两批的并集为 10:00–11:20 共 80 分钟，停机 40 分钟。
+  assert.equal(log.notRunningMinutes, 40);
+});
+
+test('桥接日志：一个启动批次包含在另一个批次内时只计一次运行时间', () => {
+  const records = [
+    logRecord(at('22', '10:00'), 'plugin.ready'),
+    logRecord(at('22', '10:20'), 'plugin.ready', { boot_id: 'boot-b', plugin_version: '0.4.0' }),
+    logRecord(at('22', '10:40'), 'plugin.stopped', { boot_id: 'boot-b', plugin_version: '0.4.0' }),
+    logRecord(at('22', '11:00'), 'plugin.stopped'),
+  ];
+  const log = summarizeBridgeLog(records, week, at('22', '12:00'));
+  assert.deepEqual(log.runs, [
+    { from: at('22', '10:00'), to: at('22', '11:00'), version: '0.3.0-rc.5', stillRunning: false },
+    { from: at('22', '10:20'), to: at('22', '10:40'), version: '0.4.0', stillRunning: false },
+  ]);
+  // 外层批次 60 分钟，内层批次 20 分钟完全落在其中，并集仍是 60 分钟，停机 60 分钟。
+  assert.equal(log.notRunningMinutes, 60);
+});
+
+test('桥接日志：批次未按开始时间出现时，重叠区间仍按并集计算', () => {
+  const records = [
+    // boot-b 先出现一条早于它自己 plugin.ready 的记录，使批次出现顺序与实际开始时间不同。
+    logRecord(at('22', '10:00'), 'mcp.call.completed', { boot_id: 'boot-b', plugin_version: '0.4.0', tool_name: 'plan_get', duration_ms: 1 }),
+    logRecord(at('22', '10:00'), 'plugin.ready'),
+    logRecord(at('22', '10:40'), 'plugin.ready', { boot_id: 'boot-b', plugin_version: '0.4.0' }),
+    logRecord(at('22', '11:00'), 'plugin.stopped'),
+    logRecord(at('22', '11:20'), 'plugin.stopped', { boot_id: 'boot-b', plugin_version: '0.4.0' }),
+  ];
+  const log = summarizeBridgeLog(records, week, at('22', '12:00'));
+  const runs = [...log.runs].sort((a, b) => a.from.localeCompare(b.from));
+  assert.deepEqual(runs, [
+    { from: at('22', '10:00'), to: at('22', '11:00'), version: '0.3.0-rc.5', stillRunning: false },
+    { from: at('22', '10:40'), to: at('22', '11:20'), version: '0.4.0', stillRunning: false },
+  ]);
+  // 两批重叠 20 分钟，并集 80 分钟，窗口 120 分钟内停机 40 分钟。
+  assert.equal(log.notRunningMinutes, 40);
+});
+
+test('桥接日志：前后相接的启动批次不重复扣减停机时间', () => {
+  const records = [
+    logRecord(at('22', '10:00'), 'plugin.ready'),
+    logRecord(at('22', '11:00'), 'plugin.ready', { boot_id: 'boot-b', plugin_version: '0.4.0' }),
+    logRecord(at('22', '11:00'), 'plugin.stopped'),
+    logRecord(at('22', '11:40'), 'plugin.stopped', { boot_id: 'boot-b', plugin_version: '0.4.0' }),
+  ];
+  const log = summarizeBridgeLog(records, week, at('22', '12:00'));
+  assert.deepEqual(log.runs, [
+    { from: at('22', '10:00'), to: at('22', '11:00'), version: '0.3.0-rc.5', stillRunning: false },
+    { from: at('22', '11:00'), to: at('22', '11:40'), version: '0.4.0', stillRunning: false },
+  ]);
+  // 两批首尾相接，并集 10:00–11:40 共 100 分钟，窗口 120 分钟内停机 20 分钟。
+  assert.equal(log.notRunningMinutes, 20);
+});
+
+test('桥接日志：跨周仍未停止的批次在历史周截止到周末且不再显示为运行中', () => {
+  const lastWeek = weekRangeContaining('2026-12-14');
+  const nowIso = at('21', '01:00');
+  const records = [
+    logRecord(at('20', '23:20'), 'mcp.call.completed', { tool_name: 'plan_get', duration_ms: 5 }),
+    logRecord(at('20', '23:30'), 'plugin.ready'),
+    logRecord(at('21', '00:10'), 'mcp.call.completed', { tool_name: 'plan_get', duration_ms: 5 }),
+  ];
+  const historical = summarizeBridgeLog(records, lastWeek, nowIso);
+  assert.deepEqual(historical.runs, [
+    { from: at('20', '23:30'), to: at('21', '00:00'), version: '0.3.0-rc.5', stillRunning: false },
+  ]);
+  assert.equal(historical.logFrom, at('20', '23:20'));
+  assert.equal(historical.observedFrom, at('20', '23:20'));
+  // 历史周从周日 23:20 算到周一 00:00 共 40 分钟，运行 30 分钟，停机 10 分钟。
+  assert.equal(historical.notRunningMinutes, 10);
+
+  // nowIso 正好等于这一周的结束时刻时，该周也已经结束，不应再显示为运行中。
+  const atWeekEnd = summarizeBridgeLog(records, lastWeek, lastWeek.to);
+  assert.deepEqual(atWeekEnd.runs, [
+    { from: at('20', '23:30'), to: at('21', '00:00'), version: '0.3.0-rc.5', stillRunning: false },
+  ]);
+  assert.equal(atWeekEnd.notRunningMinutes, 10);
+
+  const current = summarizeBridgeLog(records, week, nowIso);
+  assert.deepEqual(current.runs, [
+    { from: at('21', '00:00'), to: at('21', '01:00'), version: '0.3.0-rc.5', stillRunning: true },
+  ]);
+  assert.equal(current.logFrom, at('20', '23:20'));
+  assert.equal(current.observedFrom, at('21', '00:00'));
+  // 当前周从周一 00:00 算到 01:00 共 60 分钟，全部在运行。
+  assert.equal(current.notRunningMinutes, 0);
+});
+
+test('桥接日志：按最后就绪的批次判断仍在运行，输出保持首次记录顺序', () => {
+  const records = [
+    logRecord(at('22', '10:00'), 'plugin.starting', { boot_id: 'boot-b', plugin_version: '0.4.0' }),
+    logRecord(at('22', '10:01'), 'plugin.starting', { boot_id: 'boot-a' }),
+    logRecord(at('22', '10:05'), 'plugin.ready', { boot_id: 'boot-a' }),
+    logRecord(at('22', '10:40'), 'plugin.ready', { boot_id: 'boot-b', plugin_version: '0.4.0' }),
+    logRecord(at('22', '11:00'), 'plugin.stopped', { boot_id: 'boot-a' }),
+  ];
+  const log = summarizeBridgeLog(records, week, at('22', '12:00'));
+  assert.deepEqual(log.runs, [
+    { from: at('22', '10:40'), to: at('22', '12:00'), version: '0.4.0', stillRunning: true },
+    { from: at('22', '10:05'), to: at('22', '11:00'), version: '0.3.0-rc.5', stillRunning: false },
+  ]);
+  // 最后就绪的是 b（10:40），它运行到 12:00；两批并集为 10:05–12:00，窗口 10:00–12:00 停机 5 分钟。
+  assert.equal(log.notRunningMinutes, 5);
+});

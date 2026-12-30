@@ -128,26 +128,47 @@ export function summarizeBridgeLog(records, range, nowIso) {
     if (outcome === 'completed' && Number.isFinite(record.duration_ms)) tool.durationsMs.push(record.duration_ms);
   }
   const boots = new Map();
+  let latestBoot = null;
   for (const record of ordered) {
     const boot = boots.get(record.boot_id) ?? boots.set(record.boot_id, { version: record.plugin_version }).get(record.boot_id);
     boot.lastSeen = record.timestamp;
-    if (record.event === 'plugin.ready') boot.readyAt = record.timestamp;
+    // 首条日志可能早于就绪，按时间顺序记录最后就绪的批次，保留明细的首次出现顺序。
+    if (record.event === 'plugin.ready') {
+      boot.readyAt = record.timestamp;
+      latestBoot = boot;
+    }
     if (record.event === 'plugin.stopped') boot.stoppedAt = record.timestamp;
   }
   const until = range.to < nowIso ? range.to : nowIso;
-  const latestBoot = [...boots.values()].at(-1);
   const runs = [];
   for (const boot of boots.values()) {
     if (!boot.readyAt) continue;
     const from = boot.readyAt > range.from ? boot.readyAt : range.from;
     const stopped = boot.stoppedAt ?? (boot === latestBoot ? nowIso : boot.lastSeen);
     const to = stopped < until ? stopped : until;
-    if (to > from) runs.push({ from, to, version: boot.version, stillRunning: !boot.stoppedAt && boot === latestBoot });
+    // 周区间左闭右开，到达周末时就应显示截断时间，不能再显示“现在”。
+    const stillRunning = !boot.stoppedAt && boot === latestBoot && nowIso < range.to;
+    if (to > from) runs.push({ from, to, version: boot.version, stillRunning });
   }
   const logFrom = ordered[0]?.timestamp ?? null;
   const observedFrom = logFrom === null || logFrom < range.from ? range.from : logFrom;
   const observedMinutes = logFrom !== null && until > observedFrom ? durationMinutes(observedFrom, until) : 0;
-  const runningMinutes = runs.reduce((sum, run) => sum + durationMinutes(run.from > observedFrom ? run.from : observedFrom, run.to), 0);
+  // 运行时间段可能来自重叠的启动批次；在副本里按开始时间排序后合并，不改变 runs 的顺序和明细。
+  const observedRuns = runs
+    .map(run => ({ from: run.from > observedFrom ? run.from : observedFrom, to: run.to }))
+    .filter(run => run.to > run.from)
+    .sort((a, b) => a.from.localeCompare(b.from));
+  let runningMinutes = 0;
+  let runningUntil = null;
+  for (const run of observedRuns) {
+    if (runningUntil === null || run.from > runningUntil) {
+      runningMinutes += durationMinutes(run.from, run.to);
+      runningUntil = run.to;
+    } else if (run.to > runningUntil) {
+      runningMinutes += durationMinutes(runningUntil, run.to);
+      runningUntil = run.to;
+    }
+  }
   return { tools, runs, logFrom, observedFrom, notRunningMinutes: Math.max(0, observedMinutes - runningMinutes) };
 }
 
